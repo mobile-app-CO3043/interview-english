@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { AssessmentController } from './assessment.controller';
 import { Module, ValidationPipe } from '@nestjs/common';
 import { APP_GUARD, NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -8,7 +9,7 @@ import { DatabaseService } from './database.service';
 import { AdminWriteGuard } from './admin-write.guard';
 
   @Module({
-    controllers: [LessonsController, QuestionsController],
+    controllers: [LessonsController, QuestionsController, AssessmentController],
     providers: [
       DatabaseService,
       PostgresStore,
@@ -22,11 +23,12 @@ class AppModule {}
 
 export async function createApp() {
   const app = await NestFactory.create(AppModule, { logger: process.env.NODE_ENV === 'test' ? false : undefined });
+  app.enableCors({ methods: ['GET','POST','PATCH','DELETE','OPTIONS'] });
   app.setGlobalPrefix('api');
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   const config = new DocumentBuilder()
     .setTitle('Interview English API')
-      .setDescription('Backend NestJS cho Interview English, gồm Lessons và Questions. App Expo đọc nội dung qua API. GET công khai; POST, PATCH và DELETE yêu cầu Bearer token quản trị. Dữ liệu bài học và câu hỏi lưu trong PostgreSQL. Chưa có tài khoản người dùng; tiến độ học vẫn lưu trên điện thoại.')
+      .setDescription('Backend NestJS cho Interview English, gồm Lessons và Questions. App Expo đọc nội dung qua API. Chấm bản thu tại POST /api/assessments. Thay đổi nội dung bài học và câu hỏi yêu cầu token quản trị. Dữ liệu bài học và câu hỏi lưu trong PostgreSQL. Chưa có tài khoản người dùng; tiến độ học vẫn lưu trên điện thoại.')
     .addBearerAuth(
       {
         type: 'http',
@@ -41,11 +43,11 @@ export async function createApp() {
     .build();
   const document = SwaggerModule.createDocument(app, config);
   // Swagger yêu cầu token cho các thao tác ghi dữ liệu.
-  for (const path of Object.values(document.paths)) {
+  for (const [route, path] of Object.entries(document.paths)) {
     for (const method of ['post', 'put', 'patch', 'delete'] as const) {
       const operation = path[method];
 
-      if (operation) {
+      if (operation && route !== '/api/assessments') {
         operation.security = [{ 'admin-token': [] }];
         operation.responses['401'] = {
           description: 'Thiếu token quản trị hoặc token không hợp lệ.',

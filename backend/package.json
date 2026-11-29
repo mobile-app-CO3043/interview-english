@@ -7,7 +7,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/main.js",
     "start:dev": "npm run build && npm start",
-    "test": "npm run build && node --test test/api.test.cjs"
+    "test": "npm run build && node --test test/api.test.cjs test/assessment.test.cjs"
   },
   "engines": {
     "node": ">=20"

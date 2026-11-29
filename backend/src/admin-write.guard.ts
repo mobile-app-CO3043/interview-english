@@ -15,6 +15,8 @@ export class AdminWriteGuard implements CanActivate {
       headers: Record<string, string | string[] | undefined>;
     }>();
 
+    if (Reflect.getMetadata('learnerAssessment', context.getHandler()) === true) return true;
+
     // Cho phép đọc dữ liệu mà không cần token quản trị.
     if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
       return true;
