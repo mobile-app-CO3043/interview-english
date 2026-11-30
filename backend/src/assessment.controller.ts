@@ -27,11 +27,17 @@ async function generateAssessment(model: string, body: string, key: string) {
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
     });
     if (res.ok) return await res.json();
+    const detail = await res.text().catch(() => '');
+    console.error(`Gemini API error (${res.status}) for model ${model}:`, detail);
     if (res.status === 400) {
       throw new UnprocessableEntityException('Không đọc được bản thu. Hãy ghi lại.');
     }
+    if (res.status === 429) {
+      throw new HttpException('Dịch vụ AI đang bận. Hãy thử lại sau ít phút.', 429);
+    }
   } catch (error) {
-    if (error instanceof UnprocessableEntityException) throw error;
+    if (error instanceof HttpException) throw error;
+    console.error('Gemini API request failed:', error);
   }
   throw new BadGatewayException('Dịch vụ AI chưa phản hồi. Hãy thử lại.');
 }
