@@ -78,8 +78,8 @@ export class AssessmentController {
     if (!mimeType) throw new BadRequestException('Định dạng âm thanh chưa được hỗ trợ.');
     const key = process.env.GEMINI_API_KEY?.trim();
     if (!key) throw new ServiceUnavailableException('Máy chủ chưa cấu hình chấm điểm AI.');
-    const primaryModel = process.env.GEMINI_MODEL?.trim() || 'gemini-3.8-flash';
-    const models = [...new Set([primaryModel, 'gemini-3.8-flash-lite', 'gemini-2.5-flash-lite'])];
+    const primaryModel = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
+    const models = [...new Set([primaryModel, 'gemini-3.8-flash'])];
     const now = Date.now();
     this.recent = this.recent.filter(time => now - time < 60000);
     if (this.recent.length >= 12) throw new HttpException('Đang có nhiều lượt chấm. Hãy thử lại sau một phút.', 429);

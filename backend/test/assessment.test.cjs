@@ -19,7 +19,7 @@ test('assesses the submitted audio with Gemini and rejects ungradable responses'
   let silence = true;
   let invalidGrade = false;
   const fetch = t.mock.method(global, 'fetch', async (url, options) => {
-    assert.ok(url.startsWith('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent'));
+    assert.ok(url.startsWith('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent'));
     assert.equal(options.headers['x-goog-api-key'], 'test-only');
     const payload = JSON.parse(options.body);
     const parts = payload.contents[0].parts;
@@ -84,7 +84,7 @@ test('falls back to a lighter Gemini model when the primary model returns 503', 
     });
   });
   const result = await controller.assess(audio, 'What do you do?');
-  assert.deepEqual(calledModels, ['gemini-3.8-flash', 'gemini-3.8-flash-lite']);
+  assert.deepEqual(calledModels, ['gemini-3.5-flash-lite', 'gemini-3.8-flash']);
   assert.deepEqual(result, {
     score: 7,
     transcript: 'I work on mobile apps.',
