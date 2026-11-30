@@ -66,9 +66,11 @@ test('Swagger, two CRUD collections, validation, relations and persistence', asy
     const asset = await fetch(base + '/docs/swagger-ui-bundle.js');
     assert.equal(asset.status, 200);
     const spec = await request('/openapi.json');
-    assert.equal(Object.keys(spec.paths).length, 6);
+    assert.equal(Object.keys(spec.paths).length, 9);
     assert.ok(spec.paths['/api/assessments'].post);
     assert.equal(spec.paths['/api/assessments'].post.security, undefined);
+    assert.equal(spec.paths['/api/auth/register'].post.security, undefined);
+    assert.deepEqual(spec.paths['/api/progress'].put.security, [{ 'user-token': [] }]);
     assert.ok(spec.paths['/api/lessons'].post);
     assert.ok(spec.paths['/api/questions/{questionId}'].delete);
     assert.ok(spec.components.schemas.UpdateQuestionDto);

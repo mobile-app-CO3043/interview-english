@@ -46,7 +46,7 @@ Nếu tải API thành công nhưng lưu bản sao thất bại, app vẫn dùng
 | Trạng thái luyện tập | AsyncStorage, khóa `@interview-english/software-intern/v1` |
 | Bản thu | Tạm thời trên thiết bị, gửi qua backend tới Gemini khi bấm gửi chấm, dọn khi rời câu hoặc xóa |
 
-Hai khóa AsyncStorage độc lập. Đặt lại tiến độ không xóa bản lưu bài học. Tiến độ chưa được gửi lên backend và chưa đồng bộ giữa điện thoại. App hiện không dùng API POST/PATCH/DELETE cho quản trị nội dung.
+Tiến độ và bản lưu bài học dùng các khóa AsyncStorage độc lập. Thông tin phiên đăng nhập và mốc cập nhật tiến độ có khóa riêng; mật khẩu không lưu trên thiết bị. Đặt lại tiến độ không xóa bản lưu bài học. App không dùng API POST/PATCH/DELETE cho quản trị nội dung.
 
 Render Free có filesystem tạm: thay đổi bài học qua Swagger có thể mất khi service restart, deploy hoặc ngủ. Backend khi khởi tạo lại sẽ dùng `seed.json`. Cần database hoặc ổ đĩa bền vững nếu muốn giữ thay đổi dài hạn.
 
@@ -88,13 +88,28 @@ Không cần dừng Expo. Có thể chạy `npm run typecheck -- --watch` để 
 
 Người dùng đã xác nhận kiểm tra cập nhật từ Render và chuyển sang bản lưu thành công trên điện thoại. Kiểm tra lỗi đường dẫn không tương đương kiểm tra khởi động Expo Go khi hoàn toàn mất mạng: Expo Go còn cần kết nối máy chạy Metro để tải mã ứng dụng. Muốn kiểm tra khởi động offline độc lập cần bản build cài riêng.
 
+## Tài khoản và đồng bộ tiến độ
+
+Trang chủ cho phép mở màn hình đăng nhập/đăng ký; nút **Tiếp tục không cần tài khoản** luôn giữ luồng học thử hiện tại. Tài khoản dùng email và mật khẩu tối thiểu 8 ký tự. Khi đăng ký/đăng nhập, API trả token Bearer. App lưu phiên trên thiết bị, upload các trạng thái cục bộ cùng thời điểm cập nhật rồi GET tiến độ tài khoản. Nếu máy chủ có trạng thái mới hơn, trạng thái đó được giữ; dữ liệu cũ trước đây không có mốc thời gian vẫn được upload nếu máy chủ chưa có bản mới hơn. Khi đang đăng nhập, trạng thái mới và thao tác đặt lại cũng được đồng bộ.
+
+| Method | Endpoint | Xác thực | Mục đích |
+|---|---|---|---|
+| POST | `/api/auth/register` | Không | Tạo tài khoản và cấp token |
+| POST | `/api/auth/login` | Không | Đăng nhập và cấp token |
+| GET | `/api/progress` | Bearer token người dùng | Đọc tiến độ của chính tài khoản đó |
+| PUT | `/api/progress` | Bearer token người dùng | Gộp tiến độ gửi lên theo mốc `updatedAt` |
+| DELETE | `/api/progress` | Bearer token người dùng | Xóa tiến độ tài khoản khi người học đặt lại |
+
+Migration `backend/sql/002-auth-progress.sql` thêm `users`, `auth_sessions` và `user_progress`; `node backend/scripts/migrate.cjs` áp dụng cả migration nền tảng lẫn migration này. Mật khẩu được băm bằng `node:crypto` scrypt; server chỉ lưu SHA-256 của token phiên. Token hết hạn sau 30 ngày. Các route tiến độ dùng `UserAuthGuard`, không dùng AdminWriteGuard. Việc ghi Lessons/Questions vẫn yêu cầu token quản trị riêng. Tiến độ tham chiếu đúng cặp bài/câu và được xóa theo khi câu hỏi bị xóa.
+
+Nếu upload/download thất bại, bản cục bộ vẫn được giữ lại và app thông báo lỗi. Mở app lần sau hoặc đăng nhập lại sẽ thử đồng bộ lại. Đăng xuất chỉ xóa phiên trên thiết bị, không xóa tiến độ trên server.
+
 ## Những phần còn lại
 
-- Kiểm thử tự động riêng cho luồng cache và lưu tiến độ của App.
 - Xác thực cấu trúc JSON từ API và xử lý bài không có câu hỏi.
 - Cải thiện thời gian mở app bằng cách hiển thị cache trước khi cập nhật API.
 - CORS nếu chạy frontend trong trình duyệt Expo Web; lần kiểm tra hiện tại dùng Expo Go trên iPhone.
-- Database bền vững, tài khoản và API tiến độ nếu cần đồng bộ.
+- Cải thiện trải nghiệm xử lý xung đột nếu nhiều thiết bị cập nhật cùng lúc trong cùng một mili giây.
 
 Không đổi ID bài hoặc câu tùy tiện vì tiến độ hiện gắn với cặp ID. Nếu nội dung bị xóa trên backend, các tiến độ cũ chưa được tự động dọn khỏi máy.
 
