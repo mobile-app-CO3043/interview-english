@@ -6,12 +6,12 @@ import {
   Alert,
   BackHandler,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import PracticeScreen from './src/PracticeScreen';
 import { fetchLearningContent } from './src/api';
 type Status = 'spoke' | 'review';
@@ -215,6 +215,14 @@ const progressKey = (lesson: Lesson, prompt: Prompt) =>
   `${lesson.id}:${prompt.id}`;
 
 export default function App() {
+  return (
+    <SafeAreaProvider>
+      <AppContent />
+    </SafeAreaProvider>
+  );
+}
+
+function AppContent() {
   const [progress, setProgress] = useState<Progress>({});
   // Dùng nội dung có sẵn làm dự phòng, thay bằng API khi tải thành công.
   const [lessons, setLessons] = useState<Lesson[]>(LESSONS);
