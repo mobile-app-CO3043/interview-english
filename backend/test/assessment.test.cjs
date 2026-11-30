@@ -19,7 +19,7 @@ test('assesses the submitted audio with Gemini and rejects ungradable responses'
   let silence = true;
   let invalidGrade = false;
   const fetch = t.mock.method(global, 'fetch', async (url, options) => {
-    assert.ok(url.startsWith('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent'));
+    assert.ok(url.startsWith('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent'));
     assert.equal(options.headers['x-goog-api-key'], 'test-only');
     const payload = JSON.parse(options.body);
     const parts = payload.contents[0].parts;

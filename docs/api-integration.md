@@ -99,6 +99,6 @@ Người dùng đã xác nhận kiểm tra cập nhật từ Render và chuyển
 Không đổi ID bài hoặc câu tùy tiện vì tiến độ hiện gắn với cặp ID. Nếu nội dung bị xóa trên backend, các tiến độ cũ chưa được tự động dọn khỏi máy.
 
 ## Chấm nội dung bản thu
-Backend đọc GEMINI_API_KEY (và tùy chọn GEMINI_MODEL, mặc định gemini-2.5-flash) từ biến môi trường máy chủ. Khi chạy local, cấu hình key trong backend/.env, chạy npm run start:dev trong backend và đặt EXPO_PUBLIC_API_URL ở app trỏ về địa chỉ backend mà điện thoại truy cập được. Khởi động lại Expo. Trên Render, đặt key trong Environment và triển khai phiên bản backend có route mới.
+Backend đọc GEMINI_API_KEY (và tùy chọn GEMINI_MODEL, mặc định gemini-3.8-flash) từ biến môi trường máy chủ. Khi chạy local, cấu hình key trong backend/.env, chạy npm run start:dev trong backend và đặt EXPO_PUBLIC_API_URL ở app trỏ về địa chỉ backend mà điện thoại truy cập được. Khởi động lại Expo. Trên Render, đặt key trong Environment và triển khai phiên bản backend có route mới.
 
 POST /api/assessments nhận multipart với audio và question sau khi người học bấm gửi. Backend gửi âm thanh trực tiếp tới Gemini để nhận dạng lời nói và chấm theo ba tiêu chí (đúng trọng tâm 4, chi tiết 3, diễn đạt 3). Backend xử lý trong bộ nhớ. App hiển thị điểm, lời nhận dạng, lý do và gợi ý trong lượt luyện. Khi bấm lưu, thiết bị giữ trạng thái tiến độ: từ 7/10 là Đã nói được. Các kết quả tự đánh giá cũ vẫn đọc được. Lỗi dịch vụ hoặc âm thanh chưa rõ cho phép thử lại. Backend giới hạn 12 yêu cầu mỗi phút trên mỗi tiến trình.
