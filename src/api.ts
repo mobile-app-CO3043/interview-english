@@ -1,5 +1,5 @@
 // Địa chỉ backend đang chạy trên Render.
-const API_URL = 'https://interview-english.onrender.com';
+export const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://interview-english.onrender.com';
 
 // Cấu trúc một bài học backend trả về.
 export type ApiLesson = {

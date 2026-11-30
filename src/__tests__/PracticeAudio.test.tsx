@@ -1,8 +1,10 @@
 /// <reference types="jest" />
-import { act, fireEvent, render, renderHook, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react-native';
 import { AppState } from 'react-native';
 import * as Speech from 'expo-speech';
 import { AudioModule, setAudioModeAsync } from 'expo-audio';
+import { assessRecording } from '../assessRecording';
+jest.mock('../assessRecording', () => ({ assessRecording: jest.fn() }));
 import PracticeScreen from '../PracticeScreen';
 import { usePracticeAudio } from '../usePracticeAudio';
 
@@ -238,4 +240,25 @@ test('the learner can reveal and listen to the example without microphone permis
   await fireEvent.press(screen.getByText('🔊 Nghe câu trả lời mẫu'));
   expect(Speech.speak).toHaveBeenCalledWith('I am a student. I built an app.', expect.any(Object));
   expect(AudioModule.requestRecordingPermissionsAsync).not.toHaveBeenCalled();
+});
+
+test.each([[6, 'review'], [7, 'spoke']] as const)('grades only the submitted recording and saves the status for %i', async (score, status) => {
+  const onMark = jest.fn().mockResolvedValue(undefined);
+  jest.mocked(assessRecording).mockRejectedValueOnce(new Error('Hãy gửi lại.')).mockResolvedValueOnce({
+    score, transcript: 'I built an app.', reason: 'Bạn đã nêu dự án.', suggestion: 'Nêu vai trò của bạn.',
+  });
+  await render(<PracticeScreen title="Giới thiệu" number="01" color="#4F46E5" index={0} total={3}
+    prompt={{question:'Tell me about yourself.', vietnamese:'Giới thiệu bản thân.', phrase:'',meaning:'',answer:'',translation:''}}
+    onBack={jest.fn()} onMark={onMark} />);
+  await fireEvent.press(screen.getByText('🎙️ Bắt đầu ghi âm'));
+  await fireEvent.press(screen.getByText('■ Dừng ghi âm'));
+  expect(assessRecording).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Gửi bản thu để AI chấm điểm'));
+  await screen.findByText('Hãy gửi lại.');
+  await fireEvent.press(screen.getByText('Gửi bản thu để AI chấm điểm'));
+  await screen.findByText('Điểm nội dung: ' + score + '/10');
+  expect(assessRecording).toHaveBeenCalledWith('file:///cache/answer.m4a', 'Tell me about yourself.', expect.anything());
+  expect(onMark).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('Lưu trạng thái luyện tập'));
+  await waitFor(() => expect(onMark).toHaveBeenCalledWith(status));
 });

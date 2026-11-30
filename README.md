@@ -40,16 +40,26 @@ Sau khi cập nhật mã nguồn, chạy `npm install` nếu dùng máy khác, r
 
 ## Ghi âm và nghe mẫu
 
+### Xem lại trạng thái từng câu
+
+Trên trang chủ, chọn **Xem tiến độ từng câu** hoặc bấm vào số **câu đã nói được / câu cần luyện lại**. Danh sách có bốn bộ lọc: Tất cả, Đã nói được, Cần luyện lại và Chưa luyện. “Chưa luyện” nghĩa là chưa lưu kết quả, không có nghĩa app đã chấm người học chưa nói được.
+
+Bấm vào câu bất kỳ để mở đúng câu đó. Khi mở từ danh sách, quay lại hoặc lưu kết quả sẽ trở về bộ lọc vừa xem. Nếu đổi từ “Cần luyện lại” sang “Đã nói được”, câu sẽ rời bộ lọc cần luyện lại và xuất hiện trong bộ lọc đã nói được. Kết quả vẫn lưu trên thiết bị; thống kê chỉ đếm các câu còn có trong nội dung hiện tại.
+
 1. Mở một bài học. Bấm **Nghe câu hỏi** nếu cần.
 2. Bấm **Bắt đầu ghi âm**, cấp quyền micro khi điện thoại hỏi. Nói khoảng 20–30 giây rồi **Dừng ghi âm**.
 3. Bấm **Nghe lại bản thu**. Có thể ghi lại hoặc xóa.
 4. Chọn **Xem câu trả lời mẫu**, rồi **Nghe cụm từ** hoặc **Nghe câu trả lời mẫu**.
-5. Có thể ẩn gợi ý, tự nói lại và tự chọn **Cần luyện lại / Đã nói được**. Bấm **Xác nhận tự đánh giá** để lưu; chỉ chuyển câu khi lưu tiến độ thành công.
+5. Xem **Khung trả lời của bạn** gồm ba bước theo từng câu hỏi và câu mở đầu có chỗ trống để cá nhân hóa. Dùng mẫu như tham khảo thay vì học thuộc.
+6. Bấm **Gửi bản thu để AI chấm điểm**. App hiện điểm nội dung /10, lý do, lời nhận dạng và gợi ý cụ thể.
+7. Bấm **Lưu trạng thái luyện tập** để cập nhật tiến độ hoặc ghi âm lại. Từ 7/10, câu được đánh dấu **Đã nói được**. [Cấu hình backend chấm điểm](docs/api-integration.md#chấm-nội-dung-bản-thu).
+
+Trang chủ có nút **Tiếp tục câu chưa luyện** (hoặc **Ôn câu cần luyện lại** khi không còn câu mới). Mở một bài cũng ưu tiên câu chưa có kết quả, rồi câu cần ôn, thay vì luôn bắt đầu câu 1. Gợi ý này dựa vào tiến độ luyện tập đã lưu, không phải thuật toán chấm năng lực hoặc lịch ôn cách quãng.
 
 Lưu ý:
 
-- Bản thu dùng tạm trong câu hiện tại, không được tải lên máy chủ và không lưu trong AsyncStorage. App dọn các file tạm của câu đó khi rời câu hoặc bấm xóa. Nếu app bị hệ điều hành đóng đột ngột, file cache có thể còn cho đến khi hệ thống dọn; chưa có thư viện lưu lịch sử bản thu.
-- Giọng và khả năng đọc khi không có mạng phụ thuộc dịch vụ/giọng tiếng Anh đã cài trên điện thoại. App không tích hợp API giọng nói đám mây hay yêu cầu API key.
+- Bản thu dùng tạm trong câu hiện tại, chỉ gửi qua backend tới Gemini khi người học bấm gửi chấm và không lưu trong AsyncStorage. App dọn các file tạm của câu đó khi rời câu hoặc bấm xóa. Nếu app bị hệ điều hành đóng đột ngột, file cache có thể còn cho đến khi hệ thống dọn; chưa có thư viện lưu lịch sử bản thu.
+- Giọng và khả năng đọc khi không có mạng phụ thuộc dịch vụ/giọng tiếng Anh đã cài trên điện thoại. Chức năng nghe mẫu sử dụng giọng đọc của thiết bị.
 - Trên iPhone, tắt chế độ im lặng và tăng âm lượng nếu không nghe được giọng mẫu. Trong Expo Go, quyền micro mang tên Expo Go; lời giải thích quyền riêng của app có hiệu lực khi build lại bản native.
 - Nếu đã từ chối quyền micro và không được hỏi lại, mở Cài đặt điện thoại để cấp quyền cho ứng dụng/Expo Go. Trên web cần HTTPS hoặc localhost để truy cập micro.
 - Không phát mẫu trong lúc ghi âm, tránh bản thu chứa giọng mẫu. Các nút bị khóa ngắn khi đang xử lý âm thanh để tránh bấm trùng.
@@ -70,7 +80,7 @@ Kiểm thử tự động mô phỏng thư viện âm thanh để kiểm tra lu�
 - Nghe lần lượt câu hỏi, cụm từ, câu mẫu; đổi mẫu/dừng đọc không bị chồng tiếng.
 - Đang thu thì quay lại trang chủ, chuyển app ra nền hoặc khóa màn hình: micro phải dừng.
 - Ghi khoảng 60 giây: tự dừng; lượt ghi mới không dừng ngay vì bộ đếm cũ.
-- Chuyển câu: không còn bản thu của câu trước; đóng/mở app vẫn giữ tiến độ tự đánh giá.
+- Chuyển câu: không còn bản thu của câu trước; đóng/mở app vẫn giữ tiến độ luyện tập.
 
 Tài liệu: [Expo Audio](https://docs.expo.dev/versions/latest/sdk/audio/), [Expo Speech](https://docs.expo.dev/versions/latest/sdk/speech/).
 

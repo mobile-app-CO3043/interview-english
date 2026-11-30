@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Luyện trả lời · Interview English</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#efedf9;color:#212036;font:16px/1.5 system-ui,sans-serif}main{max-width:440px;margin:24px auto;padding:26px;background:#fff;border-radius:26px;min-height:590px;display:flex;flex-direction:column;gap:20px}header{display:flex;justify-content:space-between;align-items:center;color:#50409c;font-weight:700}header span{font-size:.82rem;color:#686278}progress{width:100%;height:5px;accent-color:#5542a8}h1{font-size:clamp(1.7rem,7vw,2.35rem);line-height:1.15;margin:.3em 0}h2{font-size:1.05rem;margin:0}p{margin:.4em 0}section{flex:1}article,details{background:#f5f3fb;border-radius:14px;padding:14px 16px;margin-top:16px}summary{cursor:pointer;padding:4px}button{min-height:50px;width:100%;border:none;border-radius:14px;background:#503a9d;color:white;font:inherit;font-weight:650;cursor:pointer}button:focus-visible,summary:focus-visible{outline:3px solid #e58419;outline-offset:3px}.secondary{color:#503a9d;background:transparent}.note{font-size:.83rem;color:#625e71}.record{background:#a82c3c}.clock{font:600 3rem ui-monospace,monospace;color:#a82c3c}footer{border-top:1px solid #e4dfed;padding-top:12px}button[hidden]{display:none}@media(max-width:480px){main{margin:0;border-radius:0;min-height:100svh}}
+</style>
+<main><header>Interview English <span>Luyện phỏng vấn</span></header>
+<progress id="progress" max="2" value="0" aria-label="Câu đã hoàn tất"></progress>
+<section id="screen" aria-live="polite"></section>
+<div><button id="action"></button><button id="again" class="secondary" hidden>Thu lại câu này</button></div>
+<footer class="note">Prototype A2 · Mô phỏng ghi âm và phản hồi AI bằng câu trả lời mẫu.</footer></main>
+<script>
+const items=[
+ {score:6,q:'Tell me about yourself.',vi:'Hãy giới thiệu về bản thân bạn.',hint:'Chọn một kỹ năng và kể bạn đã dùng nó trong dự án nào.',said:'I am a final-year computer science student. I worked on a mobile app.',good:'Bạn đã giới thiệu ngành học và nhắc đến một dự án mobile.',next:'Thêm một câu nêu phần bạn trực tiếp thực hiện trong dự án.'},
+ {score:8,q:'What was your role in that project?',vi:'Bạn đảm nhận vai trò gì trong dự án đó?',hint:'Nêu trách nhiệm chính rồi kể một việc bạn trực tiếp hoàn thành.',said:'I designed the practice screen and tested it with students.',good:'Hai động từ “designed” và “tested” làm rõ phần việc của bạn.',next:'Nêu một thay đổi bạn thực hiện sau khi quan sát sinh viên dùng màn hình.'}
+];
+const screen=document.querySelector('#screen'),action=document.querySelector('#action'),again=document.querySelector('#again'),progress=document.querySelector('#progress');
+let index=0,state='ready',timer,started;
+function render(nextState){
+ clearInterval(timer);state=nextState;
+ const item=items[index];
+ progress.value=state==='done'?items.length:index;
+ action.className=state==='recording'?'record':'';
+ again.hidden=state!=='feedback';
+ const intro='<p class="note">Câu '+(index+1)+' / '+items.length+'</p>';
+ if(state==='ready'){
+  screen.innerHTML=intro+'<h1 lang="en">'+item.q+'</h1><p>'+item.vi+'</p><details><summary>Gợi ý</summary><p>'+item.hint+'</p></details>';
+  action.textContent='Bắt đầu ghi âm';
+ }else if(state==='recording'){
+  screen.innerHTML=intro+'<h1 lang="en">'+item.q+'</h1><p>Đang ghi âm mô phỏng</p><div class="clock" aria-hidden="true">00:00</div>';
+  started=Date.now();
+  timer=setInterval(()=>{const sec=Math.floor((Date.now()-started)/1000);if(sec>=60){render('review');return;}screen.querySelector('.clock').textContent='00:'+String(sec).padStart(2,'0');},250);
+  action.textContent='Dừng ghi âm';
+ }else if(state==='review'){
+  screen.innerHTML=intro+'<h1>Câu trả lời mẫu</h1><article lang="en">'+item.said+'</article><p class="note">Bản thử dùng đoạn mẫu này để minh họa cách AI nhận xét nội dung.</p>';
+  action.textContent='Xem điểm và nhận xét AI';
+ }else if(state==='feedback'){
+  screen.innerHTML=intro+'<h1>Điểm nội dung: '+item.score+'/10</h1><p class="note">Điểm minh họa cho câu trả lời mẫu.</p><article><h2>Điểm làm tốt</h2><p>'+item.good+'</p></article><article><h2>Thử ở lượt sau</h2><p>'+item.next+'</p></article>';
+  action.textContent=index+1===items.length?'Hoàn tất':'Câu tiếp theo';
+ }else{
+  screen.innerHTML='<h1>Đã hoàn tất lượt luyện</h1><p>Bạn đã xem nhận xét mẫu cho hai câu phỏng vấn.</p>';
+  action.textContent='Luyện từ đầu';
+ }
+}
+action.onclick=()=>{
+ if(state==='ready')render('recording');
+ else if(state==='recording')render('review');
+ else if(state==='review')render('feedback');
+ else if(state==='done'){index=0;render('ready');}
+ else if(index+1<items.length){index++;render('ready');}
+ else render('done');
+};
+again.onclick=()=>render('recording');
+render('ready');
+</script>
+</html>

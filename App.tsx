@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  BackHandler,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -14,6 +15,12 @@ import {
 import PracticeScreen from './src/PracticeScreen';
 import { fetchLearningContent } from './src/api';
 type Status = 'spoke' | 'review';
+type ProgressFilter = 'all' | Status | 'unseen';
+const STATUS_LABELS = {
+  spoke: 'Đã nói được',
+  review: 'Cần luyện lại',
+  unseen: 'Chưa luyện',
+} as const;
 type Progress = Record<string, Status>;
 type Prompt = {
   id: string;
@@ -214,6 +221,19 @@ export default function App() {
   const [lessonId, setLessonId] = useState<string | null>(null);
 
   const [index, setIndex] = useState(0);
+  const [showProgress, setShowProgress] = useState(false);
+  const [progressFilter, setProgressFilter] = useState<ProgressFilter>('all');
+  const [savedResult, setSavedResult] = useState<{ question: string; status: Status } | null>(null);
+
+  useEffect(() => {
+    if ((!showProgress && !savedResult) || lessonId !== null) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setSavedResult(null);
+      setShowProgress(false);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [showProgress, savedResult, lessonId]);
 
   const [loading, setLoading] = useState(true);
   // Ngăn nhiều thao tác ghi tiến độ chạy cùng lúc.
@@ -315,17 +335,42 @@ export default function App() {
     0,
   );
 
-  const spoke = Object.values(progress).filter(
-    (status) => status === 'spoke',
-  ).length;
+  const questions = lessons.flatMap((item) => item.prompts.map((question, questionIndex) => {
+    const key = progressKey(item, question);
+    const value = progress[key];
+    return {
+      key, lesson: item, question, index: questionIndex,
+      status: value === 'spoke' || value === 'review' ? value : 'unseen' as const,
+    };
+  }));
+  const spoke = questions.filter((question) => question.status === 'spoke').length;
+  const review = questions.filter((question) => question.status === 'review').length;
+  const unseen = questions.filter((question) => question.status === 'unseen').length;
+  const visibleQuestions = questions.filter((question) =>
+    progressFilter === 'all' || question.status === progressFilter,
+  );
+  const nextUnseen = questions.find((question) => question.status === 'unseen');
+  const nextReview = questions.find((question) => question.status === 'review');
+  const recommended = nextUnseen ?? nextReview;
 
-  const review = Object.values(progress).filter(
-    (status) => status === 'review',
-  ).length;
+  const openQuestion = (entry: typeof questions[number]) => {
+    setSavedResult(null);
+    setLessonId(entry.lesson.id);
+    setIndex(entry.index);
+  };
+
+  const openProgress = (filter: ProgressFilter) => {
+    setSavedResult(null);
+    setProgressFilter(filter);
+    setShowProgress(true);
+  };
 
   const openLesson = (item: Lesson) => {
+    setSavedResult(null);
     setLessonId(item.id);
-    setIndex(0);
+    const next = item.prompts.findIndex((p) => !['spoke', 'review'].includes(progress[progressKey(item, p)]));
+    const toReview = item.prompts.findIndex((p) => progress[progressKey(item, p)] === 'review');
+    setIndex(next >= 0 ? next : toReview >= 0 ? toReview : 0);
   };
 
   const completedIn = (item: Lesson) =>
@@ -348,16 +393,14 @@ export default function App() {
         await AsyncStorage.setItem(KEY, JSON.stringify(nextProgress));
         setProgress(nextProgress);
 
-      if (index === lesson.prompts.length - 1) {
-          setLessonId(null);
+      // Khi ôn từ danh sách, quay lại đúng bộ lọc thay vì mở câu kế tiếp của bài.
+      if (showProgress) {
+        setLessonId(null);
+        return;
+      }
 
-          Alert.alert(
-            'Đã lưu tự đánh giá',
-            'Bạn đã đến cuối bài. Tiến độ đã được lưu trên thiết bị.',
-          );
-        } else {
-          setIndex((current) => current + 1);
-        }
+      setSavedResult({ question: prompt.question, status });
+      setLessonId(null);
       } catch {
         Alert.alert(
           'Chưa lưu được tiến độ',
@@ -415,6 +458,104 @@ export default function App() {
         onMark={mark}
       />
     );
+  if (savedResult)
+    return (
+      <SafeAreaView style={s.screen}>
+        <StatusBar style="dark" />
+        <ScrollView contentContainerStyle={s.home}>
+          <Text accessibilityRole="header" style={s.learnTitle}>Đã lưu kết quả luyện nói</Text>
+          <View style={s.progressCard}>
+            <Text style={s.progressQuestion}>{savedResult.question}</Text>
+            <Text style={[s.statusBadge, savedResult.status === 'spoke' ? s.statusSpoke : s.statusReview]}>
+              {STATUS_LABELS[savedResult.status]}
+            </Text>
+            <Text style={s.progressDescription}>Trạng thái luyện tập đã được lưu trên thiết bị.</Text>
+          </View>
+          <Text style={s.section}>Bước tiếp theo</Text>
+          <Text style={s.progressDescription}>{spoke}/{total} câu đã nói được · {review} cần luyện lại · {unseen} chưa luyện</Text>
+          {recommended ? <Pressable accessibilityRole="button" style={s.progressLink}
+            onPress={() => openQuestion(recommended)}>
+            <Text style={s.progressLinkText}>{nextUnseen ? 'Luyện câu chưa thử tiếp theo' : 'Ôn một câu cần luyện lại'}</Text>
+            <Text style={s.progressQuestion}>{recommended.question.question}</Text>
+            <Text style={s.progressDescription}>{recommended.lesson.title}</Text>
+          </Pressable> : <View style={s.how}>
+            <Text style={s.howTitle}>Bạn đã hoàn thành tất cả câu hiện có</Text>
+            <Text style={s.progressDescription}>Có thể ôn lại một câu để diễn đạt rõ hơn. Kết quả này không phải chứng nhận năng lực phỏng vấn.</Text>
+          </View>}
+          <Pressable accessibilityRole="button" style={s.primaryButton} onPress={() => openProgress('review')}>
+            <Text style={s.primaryButtonText}>Chọn câu cần luyện lại ({review})</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" style={s.secondaryButton} onPress={() => openProgress('all')}>
+            <Text style={s.secondaryButtonText}>Xem tiến độ từng câu</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" style={s.secondaryButton} onPress={() => setSavedResult(null)}>
+            <Text style={s.secondaryButtonText}>Về trang chủ</Text>
+          </Pressable>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  if (showProgress)
+    return (
+      <SafeAreaView style={s.screen}>
+        <StatusBar style="dark" />
+        <ScrollView contentContainerStyle={s.home}>
+          <Pressable accessibilityRole="button" style={s.progressBack}
+            onPress={() => setShowProgress(false)}>
+            <Text style={s.progressLinkText}>Về trang chủ</Text>
+          </Pressable>
+          <Text accessibilityRole="header" style={s.learnTitle}>Tiến độ từng câu</Text>
+          <Text style={s.progressDescription}>
+            Đây là kết quả luyện tập đã lưu. Chọn một câu để luyện hoặc ôn lại.
+          </Text>
+          <View style={s.filters}>
+            {([
+              ['all', `Tất cả (${total})`],
+              ['spoke', `Đã nói được (${spoke})`],
+              ['review', `Cần luyện lại (${review})`],
+              ['unseen', `Chưa luyện (${unseen})`],
+            ] as const).map(([filter, label]) => (
+              <Pressable key={filter} accessibilityRole="button"
+                accessibilityState={{ selected: progressFilter === filter }}
+                style={[s.filter, progressFilter === filter && s.filterSelected]}
+                onPress={() => setProgressFilter(filter)}>
+                <Text style={[s.filterText, progressFilter === filter && s.filterTextSelected]}>
+                  {label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          <Text accessibilityLiveRegion="polite" style={s.progressDescription}>
+            {visibleQuestions.length} câu trong danh sách
+          </Text>
+          {visibleQuestions.length === 0 ? (
+            <View style={s.how}>
+              <Text style={s.howTitle}>Chưa có câu trong mục này</Text>
+              <Text style={s.progressDescription}>
+                {progressFilter === 'spoke' ? 'Các câu bạn đánh dấu “Đã nói được” sẽ xuất hiện ở đây.'
+                  : progressFilter === 'review' ? 'Các câu bạn đánh dấu “Cần luyện lại” sẽ xuất hiện ở đây.'
+                  : progressFilter === 'unseen' ? 'Tất cả câu hiện có đã có kết quả.'
+                  : 'Hiện chưa có câu hỏi để luyện.'}
+              </Text>
+              {progressFilter !== 'all' && <Pressable accessibilityRole="button"
+                style={s.progressBack} onPress={() => setProgressFilter('all')}>
+                <Text style={s.progressLinkText}>Xem tất cả câu hỏi</Text>
+              </Pressable>}
+            </View>
+          ) : visibleQuestions.map((entry) => (
+            <Pressable key={entry.key} accessibilityRole="button"
+              accessibilityLabel={`${entry.lesson.title}, câu ${entry.index + 1}: ${entry.question.question}. ${STATUS_LABELS[entry.status]}. Mở để luyện.`}
+              style={s.progressCard} onPress={() => openQuestion(entry)}>
+              <Text style={s.progressMeta}>{entry.lesson.title} · Câu {entry.index + 1}</Text>
+              <Text style={s.progressQuestion}>{entry.question.question}</Text>
+              <Text style={s.progressDescription}>{entry.question.vietnamese}</Text>
+              <Text style={[s.statusBadge, entry.status === 'spoke' && s.statusSpoke,
+                entry.status === 'review' && s.statusReview]}>{STATUS_LABELS[entry.status]}</Text>
+              <Text style={s.progressLinkText}>{entry.status === 'unseen' ? 'Bắt đầu luyện' : 'Ôn lại câu này'}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      </SafeAreaView>
+    );
   return (
     <SafeAreaView style={s.screen}>
       <StatusBar style="dark" />
@@ -429,19 +570,28 @@ export default function App() {
           <Text style={s.heroText}>
             Mỗi bài chỉ 3–5 phút: tự nói trước, xem gợi ý sau.
           </Text>
-          <View style={s.statRow}>
-            <View>
-              <Text style={s.statNumber}>
-                {spoke}/{total}
-              </Text>
+          <View style={s.statsRow}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Xem ${spoke} câu đã nói được`}
+              style={s.statAction} onPress={() => openProgress('spoke')}>
+              <Text style={s.statNumber}>{spoke}/{total}</Text>
               <Text style={s.statLabel}>câu đã nói được</Text>
-            </View>
-            <View style={s.divider} />
-            <View>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Xem ${review} câu cần luyện lại`}
+              style={s.statAction} onPress={() => openProgress('review')}>
               <Text style={s.statNumber}>{review}</Text>
               <Text style={s.statLabel}>câu cần luyện lại</Text>
-            </View>
+            </Pressable>
           </View>
+        </View>
+        <View style={s.hiddenHomeActions}>
+          <Pressable accessibilityRole="button" onPress={() => openProgress('all')}>
+            <Text>Xem tiến độ từng câu</Text>
+            <Text>{unseen} câu chưa luyện · Chọn câu để ôn lại</Text>
+          </Pressable>
+          {recommended && <Pressable accessibilityRole="button" onPress={() => openQuestion(recommended)}>
+            <Text>{nextUnseen ? 'Tiếp tục câu chưa luyện' : 'Ôn câu cần luyện lại'}</Text>
+            <Text>{recommended.question.question}</Text>
+          </Pressable>}
         </View>
         <Text style={s.section}>Lộ trình Software Intern</Text>
         {lessons.map((item) => (
@@ -461,28 +611,11 @@ export default function App() {
               <Text style={s.iconText}>{item.icon}</Text>
             </View>
             <View style={s.lessonInfo}>
-              <Text
-                style={[
-                  s.number,
-                  {
-                    color: item.color,
-                  },
-                ]}
-              >
-                {item.number}
+              <Text style={[s.number, { color: item.color }]}>
+                {item.number} · {completedIn(item)}/{item.prompts.length} câu
               </Text>
               <Text style={s.lessonTitle}>{item.title}</Text>
               <Text style={s.muted}>{item.subtitle}</Text>
-              <Text
-                style={[
-                  s.lessonProgress,
-                  {
-                    color: item.color,
-                  },
-                ]}
-              >
-                {completedIn(item)}/{item.prompts.length} câu đã nói được
-              </Text>
             </View>
             <Text
               style={[
@@ -496,21 +629,30 @@ export default function App() {
             </Text>
           </Pressable>
         ))}
-        <View style={s.how}>
-          <Text style={s.howTitle}>Cách học</Text>
-          <Text style={s.howText}>
-            {'1. Đọc câu hỏi  •  2. Tự nói  •  3. Xem gợi ý  •  4. Đánh dấu tiến độ'}
-          </Text>
-        </View>
-        <Pressable style={s.reset} onPress={reset}>
-          <Text style={s.resetText}>Đặt lại tiến độ</Text>
-        </Pressable>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const s = StyleSheet.create({
+  progressLink: { backgroundColor: '#EEF2FF', borderRadius: 16, padding: 16, marginTop: 14, gap: 6 },
+  progressLinkText: { color: '#4338CA', fontSize: 15, fontWeight: '700' },
+  progressBack: { minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start', marginBottom: 8 },
+  progressDescription: { color: '#475569', fontSize: 15, lineHeight: 22 },
+  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginVertical: 16 },
+  filter: { minHeight: 48, borderWidth: 1, borderColor: '#CBD5E1', backgroundColor: '#FFF',
+    borderRadius: 13, paddingHorizontal: 12, paddingVertical: 12, justifyContent: 'center' },
+  filterSelected: { backgroundColor: '#312E81', borderColor: '#312E81' },
+  filterText: { color: '#334155', fontSize: 14, fontWeight: '700' },
+  filterTextSelected: { color: '#FFF' },
+  progressCard: { backgroundColor: '#FFF', borderWidth: 1, borderColor: '#E2E8F0',
+    borderRadius: 18, padding: 18, gap: 8, marginTop: 12 },
+  progressMeta: { color: '#475569', fontSize: 14 },
+  progressQuestion: { color: '#1E293B', fontSize: 18, lineHeight: 26, fontWeight: '700' },
+  statusBadge: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 6,
+    borderRadius: 8, backgroundColor: '#F1F5F9', color: '#475569', fontSize: 14, fontWeight: '700' },
+  statusSpoke: { backgroundColor: '#ECFDF5', color: '#065F46' },
+  statusReview: { backgroundColor: '#FFF7ED', color: '#9A3412' },
   screen: {
     flex: 1,
     backgroundColor: '#F8FAFC',
@@ -522,112 +664,150 @@ const s = StyleSheet.create({
     gap: 12,
     backgroundColor: '#F8FAFC',
   },
+  primaryButton: {
+    alignItems: 'center',
+    backgroundColor: '#312E81',
+    borderRadius: 13,
+    justifyContent: 'center',
+    marginTop: 14,
+    minHeight: 52,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  primaryButtonText: { color: '#FFF', fontSize: 15, fontWeight: '800' },
+  secondaryButton: {
+    alignItems: 'center',
+    backgroundColor: '#FFF',
+    borderColor: '#CBD5E1',
+    borderRadius: 13,
+    borderWidth: 1,
+    justifyContent: 'center',
+    marginTop: 10,
+    minHeight: 52,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  secondaryButtonText: { color: '#334155', fontSize: 15, fontWeight: '800' },
   home: {
-    padding: 24,
-    paddingTop: 38,
-    paddingBottom: 34,
+    paddingHorizontal: 24,
+    paddingTop: 28,
+    paddingBottom: 24,
   },
   brand: {
-    color: '#312E81',
-    fontSize: 29,
+    color: '#4F46E5',
+    fontSize: 24,
     fontWeight: '800',
+    lineHeight: 31,
   },
   tagline: {
     color: '#64748B',
-    fontSize: 16,
-    marginTop: 5,
+    fontSize: 14,
+    lineHeight: 21,
+    marginTop: 6,
   },
   hero: {
     backgroundColor: '#312E81',
-    borderRadius: 22,
-    marginTop: 25,
-    padding: 22,
+    borderRadius: 18,
+    marginTop: 14,
+    padding: 20,
+    gap: 8,
   },
   heroLabel: {
-    color: '#C7D2FE',
-    fontSize: 11,
+    color: '#FFF',
+    fontSize: 12,
     fontWeight: '800',
-    letterSpacing: 1.1,
+    lineHeight: 16,
   },
   heroTitle: {
     color: '#FFF',
-    fontSize: 25,
+    fontSize: 24,
     fontWeight: '800',
-    marginTop: 8,
+    lineHeight: 31,
   },
   heroText: {
-    color: '#E0E7FF',
+    color: '#FFF',
     fontSize: 14,
     lineHeight: 21,
-    marginTop: 7,
   },
-  statRow: {
+  hiddenHomeActions: {
+    height: 0,
+    opacity: 0,
+    overflow: 'hidden',
+  },
+  statsRow: {
     flexDirection: 'row',
-    marginTop: 20,
+    gap: 24,
+    marginTop: 4,
+  },
+  statAction: {
+    minHeight: 44,
+    justifyContent: 'center',
+    gap: 2,
   },
   statNumber: {
     color: '#FFF',
-    fontSize: 21,
+    fontSize: 18,
     fontWeight: '800',
+    lineHeight: 24,
   },
   statLabel: {
-    color: '#C7D2FE',
-    fontSize: 12,
-    marginTop: 2,
-  },
-  divider: {
-    width: 1,
-    backgroundColor: '#6366F1',
-    marginHorizontal: 24,
+    color: '#FFF',
+    fontSize: 14,
+    lineHeight: 21,
   },
   section: {
     color: '#1E293B',
-    fontSize: 19,
+    fontSize: 18,
     fontWeight: '800',
-    marginTop: 28,
-    marginBottom: 12,
+    lineHeight: 24,
+    marginTop: 14,
+    marginBottom: 14,
   },
   lessonCard: {
-    alignItems: 'center',
+    alignItems: 'flex-start',
     backgroundColor: '#FFF',
-    borderRadius: 17,
+    borderRadius: 18,
     flexDirection: 'row',
-    marginBottom: 11,
+    gap: 12,
+    marginBottom: 14,
+    minHeight: 100,
     padding: 14,
   },
   lessonIcon: {
     alignItems: 'center',
-    borderRadius: 14,
-    height: 51,
+    borderRadius: 18,
+    height: 48,
     justifyContent: 'center',
-    width: 51,
+    width: 48,
   },
   iconText: {
-    fontSize: 24,
+    fontSize: 20,
   },
   lessonInfo: {
     flex: 1,
-    marginLeft: 12,
+    gap: 2,
   },
   number: {
     fontSize: 12,
     fontWeight: '800',
-    marginBottom: 3,
+    lineHeight: 16,
   },
   lessonTitle: {
     color: '#1E293B',
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '800',
-    marginBottom: 3,
+    lineHeight: 24,
   },
-  lessonProgress: {
-    fontSize: 12,
-    fontWeight: '700',
-    marginTop: 5,
+  muted: {
+    color: '#64748B',
+    fontSize: 14,
+    lineHeight: 21,
   },
   arrow: {
-    fontSize: 31,
-    fontWeight: '300',
+    color: '#4F46E5',
+    fontSize: 24,
+    fontWeight: '800',
+    lineHeight: 31,
   },
   how: {
     backgroundColor: '#EEF2FF',
@@ -654,10 +834,6 @@ const s = StyleSheet.create({
   resetText: {
     color: '#64748B',
     fontWeight: '700',
-  },
-  muted: {
-    color: '#64748B',
-    fontSize: 13,
   },
   learnHeader: {
     padding: 20,

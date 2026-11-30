@@ -1,7 +1,9 @@
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { BackHandler, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { usePracticeAudio } from './usePracticeAudio';
+import { assessRecording, Grade } from './assessRecording';
+import { getPracticeGuidance } from './practiceGuidance';
 
 type Props = {
   title: string;
@@ -25,17 +27,20 @@ function Action({ label, onPress, disabled = false, primary = false, color = '#4
 
 export default function PracticeScreen({ title, number, color, index, total, prompt, onBack, onMark }: Props) {
   const [showAnswer, setShowAnswer] = useState(false);
-  // Lưu lựa chọn tạm thời của câu hỏi hiện tại.
-  const [assessment, setAssessment] = useState<
-    'spoke' | 'review' | null
-  >(null);
-  // Hiển thị trạng thái và ngăn bấm xác nhận liên tiếp.
+  const [showTools, setShowTools] = useState(false);
+  const [grade, setGrade] = useState<Grade | null>(null);
+  const [grading, setGrading] = useState(false);
+  const [gradeError, setGradeError] = useState('');
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  const guidance = getPracticeGuidance(prompt.question);
   const [isSaving, setIsSaving] = useState(false);
   const savingLock = useRef(false);
   const audio = usePracticeAudio();
   const back = useRef(() => {});
   back.current = () => {
     if (savingLock.current) return;
+    request.current?.abort();
     void audio.leave(onBack);
    };
   useEffect(() => {
@@ -45,13 +50,45 @@ export default function PracticeScreen({ title, number, color, index, total, pro
     });
     return () => subscription.remove();
   }, []);
-  const blocked = audio.busy || audio.isRecording || isSaving;
+  const blocked = audio.busy || audio.isRecording || isSaving || grading;
+  const compactQuestion = audio.isRecording || grading;
   const seconds = Math.floor(audio.durationMillis / 1000);
   const timer = `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}`;
   const listen = (key: string, text: string, label: string) => <Action
     label={audio.speakingKey === key ? '■ Dừng đọc mẫu' : label}
     disabled={blocked} onPress={() => { void audio.speak(key, text); }} />;
 
+  async function submitRecording() {
+    if (!audio.recordingUri || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setGrading(true);
+    setGradeError('');
+    const timeout = setTimeout(() => controller.abort(), 90000);
+    try {
+      const result = await assessRecording(audio.recordingUri, prompt.question, controller.signal);
+      if (!controller.signal.aborted) setGrade(result);
+    } catch (error) {
+      setGradeError(controller.signal.aborted ? 'Đã dừng yêu cầu chấm điểm. Bạn có thể gửi lại.' :
+        error instanceof Error ? error.message : 'Chưa kết nối được với máy chủ.');
+    } finally {
+      clearTimeout(timeout);
+      request.current = null;
+      setGrading(false);
+    }
+  }
+
+  async function saveGrade() {
+    if (!grade || savingLock.current) return;
+    savingLock.current = true;
+    setIsSaving(true);
+    try {
+      await onMark(grade.score >= 7 ? 'spoke' : 'review');
+    } finally {
+      savingLock.current = false;
+      setIsSaving(false);
+    }
+  }
   return <SafeAreaView style={s.screen}>
     <StatusBar style="dark" />
     <View style={s.header}>
@@ -66,15 +103,15 @@ export default function PracticeScreen({ title, number, color, index, total, pro
     <ScrollView contentContainerStyle={s.content}>
       <View style={[s.card, { borderWidth: 2, borderColor: color }]}>
         {/* Khi ghi âm, giữ câu hỏi và ẩn các phần phụ. */}
-        {!audio.isRecording && (
+        {!compactQuestion && (
           <Text style={s.label}>CÂU HỎI PHỎNG VẤN</Text>
         )}
 
-        <Text style={audio.isRecording ? s.phrase : s.question}>
+        <Text style={compactQuestion ? s.phrase : s.question}>
           {prompt.question}
         </Text>
 
-        {!audio.isRecording && (
+        {!compactQuestion && (
           <>
             <Text style={s.translation}>{prompt.vietnamese}</Text>
             {listen('question', prompt.question, '🔊 Nghe câu hỏi')}
@@ -92,31 +129,53 @@ export default function PracticeScreen({ title, number, color, index, total, pro
         >
           {audio.isRecording
             ? '● Đang ghi âm'
-            : audio.recordingUri
-              ? '✓ Đã có bản thu'
-              : '🎙️ Luyện câu trả lời của bạn'}
+            : grading
+              ? '⏳ AI đang chấm điểm…'
+              : audio.recordingUri
+                ? '✓ Đã có bản thu'
+                : '🎙️ Luyện câu trả lời của bạn'}
         </Text>
 
-        <Text style={s.body}>
+        {!grade && <Text style={s.body}>
           {audio.isRecording
             ? 'Bạn có thể dừng bất cứ lúc nào để nghe lại câu trả lời.'
-            : audio.recordingUri
-              ? 'Nghe lại câu trả lời của bạn. Bạn có thể ghi âm lại hoặc xem mẫu để đối chiếu.'
-              : 'Thử nói 20–30 giây bằng trải nghiệm của bạn. Mỗi lượt ghi âm tối đa 60 giây.'}
-        </Text>
+            : grading
+              ? 'Hệ thống đang chuyển bản thu thành văn bản và đánh giá nội dung câu trả lời.'
+              : audio.recordingUri
+                ? 'Bấm gửi để chuyển bản thu qua máy chủ đến Gemini và chấm nội dung câu trả lời.'
+                : 'Thử nói 20–30 giây bằng trải nghiệm của bạn. Mỗi lượt ghi âm tối đa 60 giây.'}
+        </Text>}
+        {grading && <ActivityIndicator size="small" color={color} style={s.spinner} />}
         {audio.isRecording && <Text style={s.timer}>{timer} / 01:00</Text>}
+        {!!audio.recordingUri && !audio.isRecording && (grade ? <View style={s.gradeCard} accessibilityLiveRegion="polite">
+          <View style={s.gradeHeader}>
+            <Text accessibilityRole="header" style={s.cardTitle}>Điểm nội dung: {grade.score}/10</Text>
+            <Text style={[s.gradeBadge, grade.score >= 7 ? s.gradeBadgeSpoke : s.gradeBadgeReview]}>
+              {grade.score >= 7 ? 'Đã nói được' : 'Cần luyện lại'}
+            </Text>
+          </View>
+          <Text style={s.translation}>{grade.reason}</Text>
+          <Text style={s.phrase}>Thử ở lượt sau</Text>
+          <Text style={s.translation}>{grade.suggestion}</Text>
+          <Text style={s.notice}>AI nghe được: {grade.transcript}</Text>
+          <Text style={s.notice}>Trạng thái: {grade.score >= 7 ? 'Đã nói được' : 'Cần luyện lại'} · Ngưỡng 7/10</Text>
+          <Action label="Lưu trạng thái luyện tập" primary color={color} disabled={blocked} onPress={() => void saveGrade()} />
+        </View> : <Action label={grading ? 'Đang chấm điểm…' : 'Gửi bản thu để AI chấm điểm'} primary color={color}
+          disabled={blocked} onPress={() => void submitRecording()} />)}
+        {!!gradeError && <Text accessibilityRole="alert" style={s.error}>{gradeError}</Text>}
         <Action label={audio.isRecording ? '■ Dừng ghi âm' : audio.recordingUri ? '🎙️ Ghi âm lại' : '🎙️ Bắt đầu ghi âm'}
-          disabled={audio.busy || isSaving}
-          primary
+          disabled={audio.busy || isSaving || grading}
+          primary={!audio.recordingUri || audio.isRecording}
           color={audio.isRecording ? '#DC2626' : color}
-          onPress={() => { void (audio.isRecording ? audio.stopRecording() : audio.startRecording()); }} />
-        {!!audio.recordingUri && <View style={s.row}>
+          onPress={() => { setShowTools(false); setGrade(null); setGradeError(''); void (audio.isRecording ? audio.stopRecording() : audio.startRecording()); }} />
+        {!!audio.recordingUri && !audio.isRecording && <Action label={showTools ? 'Ẩn tùy chọn bản thu' : 'Tùy chọn bản thu'} disabled={blocked} onPress={() => setShowTools(!showTools)} />}
+        {!!audio.recordingUri && showTools && <View style={s.row}>
           <Action label={audio.playing ? '■ Dừng nghe' : '▶ Nghe lại bản thu'} disabled={blocked || !audio.playbackReady}
             onPress={() => { void audio.replay(); }} />
-          <Action label="Xóa bản thu" disabled={blocked} onPress={() => { void audio.removeRecording(); }} />
+          <Action label="Xóa bản thu" disabled={blocked} onPress={() => { setShowTools(false); setGrade(null); setGradeError(''); void audio.removeRecording(); }} />
         </View>}
         {audio.busy && <Text style={s.notice} accessibilityLiveRegion="polite">Đang xử lý âm thanh…</Text>}
-        <Text style={s.notice}>Bản thu chỉ dùng tạm cho câu này, không gửi lên máy chủ và được dọn khi rời câu. Không có nhận diện hay chấm điểm tự động.</Text>
+
         </View>}
 
         {/* Hiện lỗi âm thanh ở cả phần luyện nói và xem mẫu. */}
@@ -127,8 +186,16 @@ export default function PracticeScreen({ title, number, color, index, total, pro
         )}
 
         {/* Nút phụ mở câu trả lời mẫu. */}
-      {!showAnswer ? <Action label="Xem câu trả lời mẫu" disabled={blocked}
-        onPress={() => setShowAnswer(true)} /> : <View>
+      {!showAnswer ? (!audio.isRecording && (!audio.recordingUri || showTools) && <Action label="Xem câu trả lời mẫu" disabled={blocked}
+        onPress={() => setShowAnswer(true)} />) : <View>
+        <View style={s.card}>
+          <Text style={s.cardTitle}>Khung trả lời của bạn</Text>
+          <Text style={s.translation}>Dùng các bước này để sắp xếp ý, thay dấu … bằng trải nghiệm thật. Không cần học thuộc mẫu.</Text>
+          {guidance.steps.map((step, i) => <View key={step.title} style={s.guideStep}>
+            <Text style={s.phrase}>{i + 1}. {step.title}</Text>
+            <Text style={s.translation}>{step.starter}</Text>
+          </View>)}
+        </View>
         <View style={s.card}>
           <Text style={s.label}>CỤM TỪ TRỌNG TÂM</Text>
           <Text style={s.phrase}>{prompt.phrase}</Text>
@@ -146,82 +213,14 @@ export default function PracticeScreen({ title, number, color, index, total, pro
           void audio.stopListening();
           setShowAnswer(false);
         }} />
-        {/* Tiêu chí giúp người học tự đánh giá câu trả lời. */}
-        <Text style={s.selfCheck}>
-          Bạn đã trả lời được ý chính của câu hỏi chưa?
-        </Text>
-
-        <Text style={s.notice}>
-          Chọn “Đã nói được” nếu bạn tự diễn đạt được ý chính bằng
-          trải nghiệm của mình, dù còn lỗi nhỏ. Chọn “Cần luyện lại”
-          nếu bạn còn bí ý hoặc phải đọc theo câu mẫu.
-        </Text>
-        {/* Chọn kết quả trước khi xác nhận chuyển câu. */}
-        <View style={s.row}>
-          <Action
-            label={assessment === 'review'
-              ? '● Cần luyện lại'
-              : '○ Cần luyện lại'}
-            primary={assessment === 'review'}
-            color={color}
-            disabled={blocked}
-            onPress={() => setAssessment('review')}
-          />
-
-          <Action
-            label={assessment === 'spoke'
-              ? '● Đã nói được'
-              : '○ Đã nói được'}
-            primary={assessment === 'spoke'}
-            color={color}
-            disabled={blocked}
-            onPress={() => setAssessment('spoke')}
-          />
-        </View>
-
-        <Action
-          label={isSaving ? 'Đang lưu…' : 'Xác nhận tự đánh giá'}
-          primary
-          color={color}
-          disabled={blocked || assessment === null}
-          onPress={() => {
-            if (assessment === null || savingLock.current) return;
-
-            const selected = assessment;
-            savingLock.current = true;
-            setIsSaving(true);
-
-            void (async () => {
-              try {
-                let saveTask: Promise<void> | undefined;
-
-                await audio.leave(() => {
-                  saveTask = onMark(selected);
-                });
-
-                if (saveTask) {
-                  await saveTask;
-                }
-              } finally {
-                savingLock.current = false;
-                setIsSaving(false);
-              }
-            })();
-          }}
-        />
       </View>}
-      {/* Chỉ hiện hướng dẫn khi chưa ghi âm. */}
-    {!showAnswer && !audio.isRecording && (
-      <Text style={s.notice}>
-      Không muốn cấp quyền micro? Bạn vẫn có thể tự nói, xem và nghe mẫu.
-      </Text>
-    )}
       {Platform.OS === 'ios' && <Text style={s.notice}>Nếu không nghe được mẫu trên iPhone, hãy tắt chế độ im lặng và tăng âm lượng.</Text>}
     </ScrollView>
   </SafeAreaView>;
 }
 
 const s = StyleSheet.create({
+  guideStep: { paddingVertical: 10, gap: 6 },
   screen: { flex: 1, backgroundColor: '#F8FAFC' },
   header: { padding: 20, paddingBottom: 13 },
   back: { color: '#4F46E5', fontWeight: '800', marginBottom: 13 },
@@ -249,6 +248,7 @@ const s = StyleSheet.create({
   body: { color: '#4338CA', fontSize: 14, lineHeight: 21 },
   timer: { color: '#B91C1C', fontSize: 24, fontWeight: '800', textAlign: 'center' },
   button: {
+    backgroundColor: '#FFF',
     minHeight: 52,
     borderWidth: 1,
     borderColor: '#CBD5E1',
@@ -266,7 +266,12 @@ const s = StyleSheet.create({
   notice: { color: '#64748B', fontSize: 12, lineHeight: 18, marginTop: 6 },
   error: { color: '#B91C1C', fontSize: 14, lineHeight: 21 },
   phrase: { color: '#1E293B', fontSize: 17, fontWeight: '800', lineHeight: 24 },
-  sample: { backgroundColor: '#ECFDF5', marginTop: 14 },
+  sample: { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0', borderWidth: 1, marginTop: 14 },
   answer: { color: '#065F46', fontSize: 16, fontWeight: '700', lineHeight: 24 },
-  selfCheck: { color: '#475569', fontSize: 14, lineHeight: 20, marginTop: 16 },
+  spinner: { alignSelf: 'flex-start', marginVertical: 4 },
+  gradeCard: { backgroundColor: '#FFF', borderRadius: 16, padding: 16, gap: 8 },
+  gradeHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 },
+  gradeBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, fontSize: 12, fontWeight: '800' },
+  gradeBadgeSpoke: { backgroundColor: '#ECFDF5', color: '#065F46' },
+  gradeBadgeReview: { backgroundColor: '#FFF7ED', color: '#9A3412' },
 });
