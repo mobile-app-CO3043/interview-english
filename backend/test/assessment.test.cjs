@@ -51,3 +51,44 @@ test('assesses the submitted audio with Gemini and rejects ungradable responses'
   invalidGrade = true;
   await assert.rejects(controller.assess(audio, question), { status: 502 });
 });
+
+test('falls back to a lighter Gemini model when the primary model returns 503', async t => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  t.after(() => { if (previousKey === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = previousKey; });
+  process.env.GEMINI_API_KEY = 'test-only';
+  const controller = new AssessmentController();
+  const audio = { buffer: Buffer.from('fixture'), mimetype: 'audio/mp4' };
+  const calledModels = [];
+  t.mock.method(global, 'fetch', async url => {
+    const match = url.match(/models\/([^:]+):generateContent/);
+    calledModels.push(match[1]);
+    if (calledModels.length === 1) {
+      return new Response(JSON.stringify({ error: { code: 503, status: 'UNAVAILABLE' } }), { status: 503 });
+    }
+    return Response.json({
+      candidates: [{
+        content: {
+          parts: [{
+            text: JSON.stringify({
+              hasSpeech: true,
+              transcript: 'I work on mobile apps.',
+              relevance: 3,
+              detail: 2,
+              clarity: 2,
+              reason: 'Lý do',
+              suggestion: 'Gợi ý',
+            }),
+          }],
+        },
+      }],
+    });
+  });
+  const result = await controller.assess(audio, 'What do you do?');
+  assert.deepEqual(calledModels, ['gemini-3.8-flash', 'gemini-3.8-flash-lite']);
+  assert.deepEqual(result, {
+    score: 7,
+    transcript: 'I work on mobile apps.',
+    reason: 'Lý do',
+    suggestion: 'Gợi ý',
+  });
+});
