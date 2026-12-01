@@ -12,8 +12,18 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import AuthScreen from './src/AuthScreen';
 import PracticeScreen from './src/PracticeScreen';
 import { fetchLearningContent } from './src/api';
+import {
+  AuthSession,
+  clearRemoteProgress,
+  clearAuthSession,
+  ProgressTimestamps,
+  readAuthSession,
+  saveAuthSession,
+  syncProgress,
+} from './src/auth';
 type Status = 'spoke' | 'review';
 type ProgressFilter = 'all' | Status | 'unseen';
 const STATUS_LABELS = {
@@ -41,6 +51,7 @@ type Lesson = {
   prompts: Prompt[];
 };
 const KEY = '@interview-english/software-intern/v1';
+const PROGRESS_TIMESTAMPS_KEY = `${KEY}/timestamps`;
 
 // Kiểm tra các trường bắt buộc có phải chuỗi hay không.
   function hasStringFields(
@@ -224,6 +235,9 @@ export default function App() {
 
 function AppContent() {
   const [progress, setProgress] = useState<Progress>({});
+  const [progressTimestamps, setProgressTimestamps] = useState<ProgressTimestamps>({});
+  const [authSession, setAuthSession] = useState<AuthSession | null>(null);
+  const [showAuthScreen, setShowAuthScreen] = useState(false);
   // Dùng nội dung có sẵn làm dự phòng, thay bằng API khi tải thành công.
   const [lessons, setLessons] = useState<Lesson[]>(LESSONS);
   const [lessonId, setLessonId] = useState<string | null>(null);
@@ -251,17 +265,76 @@ function AppContent() {
   useEffect(() => {
     let active = true;
 
-    const progressTask = AsyncStorage.getItem(KEY)
-      .then((value) => {
-        if (active && value) {
-          setProgress(JSON.parse(value) as Progress);
+    const progressTask = (async () => {
+      try {
+        const [value, timestampValue] = await Promise.all([
+          AsyncStorage.getItem(KEY),
+          AsyncStorage.getItem(PROGRESS_TIMESTAMPS_KEY),
+        ]);
+        let savedProgress: Progress = {};
+        let savedTimestamps: ProgressTimestamps = {};
+
+        if (value) {
+          const parsed: unknown = JSON.parse(value);
+          if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+            throw new Error('Dữ liệu tiến độ đã lưu không hợp lệ.');
+          }
+          savedProgress = Object.fromEntries(
+            Object.entries(parsed).filter((entry): entry is [string, Status] =>
+              entry[1] === 'spoke' || entry[1] === 'review',
+            ),
+          );
         }
-      })
-      .catch(() => {
+
+        if (timestampValue) {
+          try {
+            const parsed: unknown = JSON.parse(timestampValue);
+            if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+              savedTimestamps = Object.fromEntries(
+                Object.entries(parsed).filter((entry): entry is [string, string] =>
+                  typeof entry[1] === 'string' && Number.isFinite(Date.parse(entry[1])),
+                ),
+              );
+            }
+          } catch {
+            savedTimestamps = {};
+          }
+        }
         if (active) {
-          Alert.alert('Không thể tải tiến độ');
+          setProgress(savedProgress);
+          setProgressTimestamps(savedTimestamps);
         }
-      });
+        return { progress: savedProgress, timestamps: savedTimestamps };
+      } catch {
+        if (active) Alert.alert('Không thể tải tiến độ');
+        return { progress: {}, timestamps: {} };
+      }
+    })();
+
+    const authTask = progressTask.then(async (local) => {
+      try {
+        const session = await readAuthSession();
+        if (!session || !active) return;
+        if (active) setAuthSession(session);
+
+        const synced = await syncProgress(session, local.progress, local.timestamps);
+        await Promise.all([
+          AsyncStorage.setItem(KEY, JSON.stringify(synced.progress)),
+          AsyncStorage.setItem(PROGRESS_TIMESTAMPS_KEY, JSON.stringify(synced.timestamps)),
+        ]);
+        if (active) {
+          setProgress(synced.progress);
+          setProgressTimestamps(synced.timestamps);
+        }
+      } catch {
+        if (active) {
+          Alert.alert(
+            'Chưa đồng bộ được tiến độ',
+            'Tiến độ trên thiết bị vẫn được giữ lại. Hãy kiểm tra kết nối và thử đăng nhập lại.',
+          );
+        }
+      }
+    });
 
     const contentTask = fetchLearningContent()
     .then(async (data) => {
@@ -320,7 +393,7 @@ function AppContent() {
       }
     });
 
-    void Promise.all([progressTask, contentTask]).finally(() => {
+    void Promise.all([authTask, contentTask]).finally(() => {
       if (active) {
         setLoading(false);
       }
@@ -385,6 +458,43 @@ function AppContent() {
     item.prompts.filter((p) => progress[progressKey(item, p)] === 'spoke')
       .length;
 
+  const persistSyncedProgress = async (
+    session: AuthSession,
+    currentProgress: Progress,
+    timestamps: ProgressTimestamps,
+  ) => {
+    const synced = await syncProgress(session, currentProgress, timestamps);
+    await Promise.all([
+      AsyncStorage.setItem(KEY, JSON.stringify(synced.progress)),
+      AsyncStorage.setItem(PROGRESS_TIMESTAMPS_KEY, JSON.stringify(synced.timestamps)),
+    ]);
+    setProgress(synced.progress);
+    setProgressTimestamps(synced.timestamps);
+  };
+
+  const finishAuthentication = async (session: AuthSession) => {
+    await saveAuthSession(session);
+    setAuthSession(session);
+    setShowAuthScreen(false);
+    try {
+      await persistSyncedProgress(session, progress, progressTimestamps);
+    } catch {
+      Alert.alert(
+        'Đăng nhập thành công, chưa đồng bộ được tiến độ',
+        'Tiến độ trên thiết bị vẫn được giữ lại. Hãy thử lại khi có kết nối.',
+      );
+    }
+  };
+
+  const logout = async () => {
+    try {
+      await clearAuthSession();
+      setAuthSession(null);
+    } catch {
+      Alert.alert('Không thể đăng xuất', 'Bạn hãy thử lại.');
+    }
+  };
+
     // Chỉ chuyển câu sau khi ghi tiến độ thành công.
   const mark = async (status: Status) => {
     if (!lesson || !prompt || saving.current) return;
@@ -396,10 +506,29 @@ function AppContent() {
         ...progress,
         [progressKey(lesson, prompt)]: status,
       };
+      const nextTimestamps: ProgressTimestamps = {
+        ...progressTimestamps,
+        [progressKey(lesson, prompt)]: new Date().toISOString(),
+      };
 
     try {
-        await AsyncStorage.setItem(KEY, JSON.stringify(nextProgress));
+        await Promise.all([
+          AsyncStorage.setItem(KEY, JSON.stringify(nextProgress)),
+          AsyncStorage.setItem(PROGRESS_TIMESTAMPS_KEY, JSON.stringify(nextTimestamps)),
+        ]);
         setProgress(nextProgress);
+        setProgressTimestamps(nextTimestamps);
+
+      if (authSession) {
+        try {
+          await persistSyncedProgress(authSession, nextProgress, nextTimestamps);
+        } catch {
+          Alert.alert(
+            'Tiến độ đã lưu trên thiết bị',
+            'Chưa đồng bộ được với máy chủ. Ứng dụng sẽ thử lại ở lần đăng nhập tiếp theo.',
+          );
+        }
+      }
 
       // Khi ôn từ danh sách, quay lại đúng bộ lọc thay vì mở câu kế tiếp của bài.
       if (showProgress) {
@@ -432,14 +561,19 @@ function AppContent() {
           if (saving.current) return;
           saving.current = true;
 
-          void AsyncStorage.setItem(KEY, JSON.stringify({}))
-            .then(() => setProgress({}))
-            .catch(() => {
-              Alert.alert('Không thể đặt lại tiến độ', 'Bạn hãy thử lại.');
-            })
-            .finally(() => {
-              saving.current = false;
-            });
+          void (async () => {
+            if (authSession) await clearRemoteProgress(authSession);
+            await Promise.all([
+              AsyncStorage.setItem(KEY, JSON.stringify({})),
+              AsyncStorage.setItem(PROGRESS_TIMESTAMPS_KEY, JSON.stringify({})),
+            ]);
+            setProgress({});
+            setProgressTimestamps({});
+          })().catch(() => {
+            Alert.alert('Không thể đặt lại tiến độ', 'Bạn hãy thử lại.');
+          }).finally(() => {
+            saving.current = false;
+          });
         },
       },
     ]);
@@ -451,6 +585,13 @@ function AppContent() {
         <ActivityIndicator size="large" color="#4F46E5" />
         <Text style={s.muted}>Đang tải tiến độ…</Text>
       </SafeAreaView>
+    );
+  if (showAuthScreen)
+    return (
+      <AuthScreen
+        onAuthenticated={finishAuthentication}
+        onContinueAsGuest={() => setShowAuthScreen(false)}
+      />
     );
   if (lesson && prompt)
     return (
@@ -477,7 +618,7 @@ function AppContent() {
             <Text style={[s.statusBadge, savedResult.status === 'spoke' ? s.statusSpoke : s.statusReview]}>
               {STATUS_LABELS[savedResult.status]}
             </Text>
-            <Text style={s.progressDescription}>Trạng thái luyện tập đã được lưu trên thiết bị.</Text>
+            <Text style={s.progressDescription}>Trạng thái luyện tập đã được lưu.</Text>
           </View>
           <Text style={s.section}>Bước tiếp theo</Text>
           <Text style={s.progressDescription}>{spoke}/{total} câu đã nói được · {review} cần luyện lại · {unseen} chưa luyện</Text>
@@ -572,6 +713,24 @@ function AppContent() {
         <Text style={s.tagline}>
           Luyện trả lời phỏng vấn cho Software Intern.
         </Text>
+        <View style={s.accountCard}>
+          <Text style={s.accountText}>
+            {authSession
+              ? `Đã đăng nhập: ${authSession.user.email}`
+              : 'Đồng bộ tiến độ giữa các thiết bị bằng tài khoản.'}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              if (authSession) void logout();
+              else setShowAuthScreen(true);
+            }}
+          >
+            <Text style={s.accountAction}>
+              {authSession ? 'Đăng xuất' : 'Đăng nhập / đăng ký'}
+            </Text>
+          </Pressable>
+        </View>
         <View style={s.hero}>
           <Text style={s.heroLabel}>MỤC TIÊU HÔM NAY</Text>
           <Text style={s.heroTitle}>Nói được, không chỉ nhớ từ.</Text>
@@ -643,6 +802,18 @@ function AppContent() {
 }
 
 const s = StyleSheet.create({
+  accountCard: {
+    alignItems: 'center',
+    backgroundColor: '#EEF2FF',
+    borderRadius: 14,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 16,
+    padding: 14,
+    gap: 12,
+  },
+  accountText: { color: '#334155', flex: 1, fontSize: 13, lineHeight: 19 },
+  accountAction: { color: '#4338CA', fontSize: 14, fontWeight: '800' },
   progressLink: { backgroundColor: '#EEF2FF', borderRadius: 16, padding: 16, marginTop: 14, gap: 6 },
   progressLinkText: { color: '#4338CA', fontSize: 15, fontWeight: '700' },
   progressBack: { minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start', marginBottom: 8 },

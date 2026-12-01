@@ -1,15 +1,17 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBadRequestResponse, ApiConflictResponse, ApiCreatedResponse, ApiNoContentResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { CreateLessonDto, CreateQuestionDto, ErrorResponse, LessonResponse, QuestionResponse, UpdateLessonDto, UpdateQuestionDto } from './dto';
+import { AdminWriteGuard } from './admin-write.guard';
 import { PostgresStore } from './postgres-store';
 
 @ApiTags('1. Lessons - Bài học')
+@UseGuards(AdminWriteGuard)
 @ApiBadRequestResponse({ type: ErrorResponse, description: 'Dữ liệu đầu vào không hợp lệ.' })
 @ApiNotFoundResponse({ type: ErrorResponse, description: 'Không tìm thấy bài học.' })
 @ApiConflictResponse({ type: ErrorResponse, description: 'ID trùng, đổi ID hoặc bài học còn câu hỏi.' })
 @Controller('lessons')
 export class LessonsController {
-    constructor(private readonly store: PostgresStore) {}
+  constructor(private readonly store: PostgresStore) {}
 
   @Get()
   @ApiOperation({ summary: 'Lấy danh sách bài học', description: 'Dữ liệu ban đầu gồm 3 bài học từ app Expo.' })
@@ -47,12 +49,13 @@ export class LessonsController {
 }
 
 @ApiTags('2. Questions - Câu hỏi')
+@UseGuards(AdminWriteGuard)
 @ApiBadRequestResponse({ type: ErrorResponse, description: 'Dữ liệu đầu vào không hợp lệ.' })
 @ApiNotFoundResponse({ type: ErrorResponse, description: 'Không tìm thấy câu hỏi hoặc bài học liên quan.' })
 @ApiConflictResponse({ type: ErrorResponse, description: 'ID trùng hoặc cố đổi ID.' })
 @Controller('questions')
 export class QuestionsController {
-    constructor(private readonly store: PostgresStore) {}
+  constructor(private readonly store: PostgresStore) {}
 
   @Get()
   @ApiOperation({ summary: 'Lấy danh sách câu hỏi', description: 'Có thể lọc theo lessonId. Ban đầu có 9 câu hỏi.' })
