@@ -1,34 +1,42 @@
 import 'reflect-metadata';
 import { AssessmentController } from './assessment.controller';
 import { Module, ValidationPipe } from '@nestjs/common';
-import { APP_GUARD, NestFactory } from '@nestjs/core';
+import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { LessonsController, QuestionsController } from './controllers';
 import { PostgresStore } from './postgres-store';
 import { DatabaseService } from './database.service';
 import { AdminWriteGuard } from './admin-write.guard';
+import { AuthController, ProgressController } from './auth-progress.controller';
+import { AuthProgressService } from './auth-progress.service';
+import { UserAuthGuard } from './user-auth.guard';
 
   @Module({
-    controllers: [LessonsController, QuestionsController, AssessmentController],
+    controllers: [
+      LessonsController,
+      QuestionsController,
+      AssessmentController,
+      AuthController,
+      ProgressController,
+    ],
     providers: [
       DatabaseService,
       PostgresStore,
-      {
-        provide: APP_GUARD,
-        useClass: AdminWriteGuard,
-      },
+      AdminWriteGuard,
+      AuthProgressService,
+      UserAuthGuard,
     ],
   })
 class AppModule {}
 
 export async function createApp() {
   const app = await NestFactory.create(AppModule, { logger: process.env.NODE_ENV === 'test' ? false : undefined });
-  app.enableCors({ methods: ['GET','POST','PATCH','DELETE','OPTIONS'] });
+  app.enableCors({ methods: ['GET','POST','PUT','PATCH','DELETE','OPTIONS'] });
   app.setGlobalPrefix('api');
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   const config = new DocumentBuilder()
     .setTitle('Interview English API')
-      .setDescription('Backend NestJS cho Interview English, gồm Lessons và Questions. App Expo đọc nội dung qua API. Chấm bản thu tại POST /api/assessments. Thay đổi nội dung bài học và câu hỏi yêu cầu token quản trị. Dữ liệu bài học và câu hỏi lưu trong PostgreSQL. Chưa có tài khoản người dùng; tiến độ học vẫn lưu trên điện thoại.')
+      .setDescription('Backend NestJS cho Interview English. Nội dung Lessons và Questions yêu cầu token quản trị khi ghi; tài khoản người học và tiến độ dùng token riêng.')
     .addBearerAuth(
       {
         type: 'http',
@@ -37,9 +45,15 @@ export async function createApp() {
       },
       'admin-token',
     )
+    .addBearerAuth(
+      { type: 'http', scheme: 'bearer', description: 'Token do đăng ký hoặc đăng nhập trả về.' },
+      'user-token',
+    )
     .setVersion('1.0.0')
     .addTag('1. Lessons - Bài học', 'Danh sách, chi tiết, tạo, sửa, xóa và lấy câu hỏi theo bài.')
     .addTag('2. Questions - Câu hỏi', 'Danh sách, lọc theo bài, chi tiết, tạo, sửa và xóa.')
+    .addTag('3. Auth - Tài khoản', 'Đăng ký và đăng nhập tài khoản học viên.')
+    .addTag('4. Progress - Đồng bộ tiến độ', 'Đọc và ghi tiến độ của tài khoản hiện tại.')
     .build();
   const document = SwaggerModule.createDocument(app, config);
   // Swagger yêu cầu token cho các thao tác ghi dữ liệu.
@@ -47,7 +61,10 @@ export async function createApp() {
     for (const method of ['post', 'put', 'patch', 'delete'] as const) {
       const operation = path[method];
 
-      if (operation && route !== '/api/assessments') {
+      if (
+        operation &&
+        (route.startsWith('/api/lessons') || route.startsWith('/api/questions'))
+      ) {
         operation.security = [{ 'admin-token': [] }];
         operation.responses['401'] = {
           description: 'Thiếu token quản trị hoặc token không hợp lệ.',

@@ -66,9 +66,11 @@ test('Swagger, two CRUD collections, validation, relations and persistence', asy
     const asset = await fetch(base + '/docs/swagger-ui-bundle.js');
     assert.equal(asset.status, 200);
     const spec = await request('/openapi.json');
-    assert.equal(Object.keys(spec.paths).length, 6);
+    assert.equal(Object.keys(spec.paths).length, 9);
     assert.ok(spec.paths['/api/assessments'].post);
     assert.equal(spec.paths['/api/assessments'].post.security, undefined);
+    assert.equal(spec.paths['/api/auth/register'].post.security, undefined);
+    assert.deepEqual(spec.paths['/api/progress'].put.security, [{ 'user-token': [] }]);
     assert.ok(spec.paths['/api/lessons'].post);
     assert.ok(spec.paths['/api/questions/{questionId}'].delete);
     assert.ok(spec.components.schemas.UpdateQuestionDto);
@@ -124,21 +126,33 @@ test('Swagger, two CRUD collections, validation, relations and persistence', asy
     await request('/api/lessons/test-lesson', 400, 'PATCH', { title: null });
     await request('/api/lessons/test-lesson', 400, 'PATCH', { title: '   ' });
     await request('/api/lessons/test-lesson', 409, 'PATCH', { id: 'new-id' });
-    const question = { id: 'test-question', lessonId: lesson.id, question: 'Test?', vietnamese: 'Thử?', phrase: 'I learn.', meaning: 'Tôi học.', answer: 'I learn English.', translation: 'Tôi học tiếng Anh.' };
+    const guidance = {
+      steps: [
+        { title: 'Nêu lý do chính', starter: 'I want to learn English because …' },
+        { title: 'Ví dụ thực tế', starter: 'For example, when I read docs …' },
+      ],
+      checks: ['Tôi nêu lý do rõ ràng.'],
+    };
+    const question = { id: 'test-question', lessonId: lesson.id, question: 'Test?', vietnamese: 'Thử?', phrase: 'I learn.', meaning: 'Tôi học.', answer: 'I learn English.', translation: 'Tôi học tiếng Anh.', guidance };
     await request('/api/questions', 404, 'POST', { ...question, lessonId: 'missing' });
-    await request('/api/questions', 201, 'POST', question);
+    await request('/api/questions', 400, 'POST', { ...question, guidance: { steps: [] } });
+    const createdQuestion = await request('/api/questions', 201, 'POST', question);
+    assert.deepEqual(createdQuestion.guidance, guidance);
     await request('/api/questions', 409, 'POST', question);
     assert.equal((await request('/api/lessons/test-lesson')).questionCount, 1);
     await request('/api/lessons/test-lesson', 409, 'DELETE');
     await request('/api/questions/test-question', 400, 'PATCH', { answer: null });
     await request('/api/questions/test-question', 409, 'PATCH', { id: 'renamed' });
     await request('/api/questions/test-question', 404, 'PATCH', { lessonId: 'missing' });
-    await request('/api/questions/test-question', 200, 'PATCH', { answer: 'Updated answer.' });
+    const updatedGuidance = { steps: [{ title: 'Bước mới', starter: 'In my project, …' }], checks: ['Ngắn gọn, đúng trọng tâm.'] };
+    await request('/api/questions/test-question', 200, 'PATCH', { answer: 'Updated answer.', guidance: updatedGuidance });
     await app.close();
     app = await createApp();
     await app.listen(0, '127.0.0.1');
     base = await app.getUrl();
-    assert.equal((await request('/api/questions/test-question')).answer, 'Updated answer.');
+    const persistedQuestion = await request('/api/questions/test-question');
+    assert.equal(persistedQuestion.answer, 'Updated answer.');
+    assert.deepEqual(persistedQuestion.guidance, updatedGuidance);
     assert.equal((await request('/api/lessons/test-lesson')).title, 'Đã sửa');
     await request('/api/questions/test-question', 204, 'DELETE');
     await request('/api/questions/test-question', 404);

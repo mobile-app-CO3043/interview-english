@@ -4,7 +4,7 @@ import { ActivityIndicator, BackHandler, Platform, Pressable, ScrollView, StyleS
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { usePracticeAudio } from './usePracticeAudio';
 import { assessRecording, Grade } from './assessRecording';
-import { getPracticeGuidance } from './practiceGuidance';
+import { getPracticeGuidance, PracticeGuidance } from './practiceGuidance';
 
 type Props = {
   title: string;
@@ -12,7 +12,15 @@ type Props = {
   color: string;
   index: number;
   total: number;
-  prompt: { question: string; vietnamese: string; phrase: string; meaning: string; answer: string; translation: string };
+  prompt: {
+    question: string;
+    vietnamese: string;
+    phrase: string;
+    meaning: string;
+    answer: string;
+    translation: string;
+    guidance?: PracticeGuidance | null;
+  };
   onBack: () => void;
   onMark: (status: 'spoke' | 'review') => Promise<void>;
 };
@@ -34,7 +42,7 @@ export default function PracticeScreen({ title, number, color, index, total, pro
   const [gradeError, setGradeError] = useState('');
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
-  const guidance = getPracticeGuidance(prompt.question);
+  const guidance = getPracticeGuidance(prompt.question, prompt.guidance);
   const [isSaving, setIsSaving] = useState(false);
   const savingLock = useRef(false);
   const audio = usePracticeAudio();

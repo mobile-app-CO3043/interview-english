@@ -262,3 +262,32 @@ test.each([[6, 'review'], [7, 'spoke']] as const)('grades only the submitted rec
   await fireEvent.press(screen.getByText('Lưu trạng thái luyện tập'));
   await waitFor(() => expect(onMark).toHaveBeenCalledWith(status));
 });
+
+test('renders server-provided practice guidance when available', async () => {
+  await render(
+    <PracticeScreen
+      title="Chủ đề mới"
+      number="BÀI 04"
+      color="#4F46E5"
+      index={0}
+      total={1}
+      prompt={{
+        question: 'Custom backend question?',
+        vietnamese: 'Câu hỏi từ backend?',
+        phrase: 'Key phrase.',
+        meaning: 'Cụm từ.',
+        answer: 'Sample answer.',
+        translation: 'Mẫu trả lời.',
+        guidance: {
+          steps: [{ title: 'Bước từ Swagger', starter: 'From Swagger, I …' }],
+          checks: ['Kiểm tra từ backend.'],
+        },
+      }}
+      onBack={jest.fn()}
+      onMark={jest.fn()}
+    />,
+  );
+  await fireEvent.press(screen.getByText('Xem câu trả lời mẫu'));
+  expect(screen.getByText('1. Bước từ Swagger')).toBeTruthy();
+  expect(screen.getByText('From Swagger, I …')).toBeTruthy();
+});

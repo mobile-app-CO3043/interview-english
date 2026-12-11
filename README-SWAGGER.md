@@ -28,9 +28,9 @@ Backend này dùng NestJS và TypeScript, chia thành hai nhóm trong Swagger:
 1. **Lessons – Bài học:** tạo, danh sách, chi tiết, cập nhật, xóa và lấy câu hỏi theo bài.
 2. **Questions – Câu hỏi:** tạo, danh sách, lọc theo bài, chi tiết, cập nhật và xóa.
 
-Đây là API thực sự chạy được, không phải chỉ có bản thiết kế OpenAPI. Swagger UI phục vụ trực tiếp từ backend, hỗ trợ **Try it out → Execute** trên cùng máy chủ. Có 11 thao tác API, chia thành đúng hai nhóm nghiệp vụ.
+Đây là API thực sự chạy được, không phải chỉ có bản thiết kế OpenAPI. Swagger UI phục vụ trực tiếp từ backend, hỗ trợ **Try it out → Execute** trên cùng máy chủ. Hai nhóm Lessons/Questions có 11 thao tác quản trị nội dung; Auth/Progress bổ sung endpoint tài khoản và đồng bộ tiến độ.
 
-App Expo đã gọi API đọc bài học và câu hỏi qua `src/api.ts`. Nội dung được lưu trên điện thoại để dự phòng khi API lỗi; tiến độ tự đánh giá vẫn lưu riêng bằng AsyncStorage, chưa đồng bộ lên server. Chưa có tài khoản hoặc tải bản ghi âm. Dữ liệu mẫu gồm đúng 3 bài và 9 câu từ `App.tsx` tại thời điểm tạo backend. Xem [hướng dẫn kết nối và cache](./docs/api-integration.md).
+App Expo đã gọi API đọc bài học và câu hỏi qua `src/api.ts`. Nội dung được lưu trên điện thoại để dự phòng khi API lỗi. App hỗ trợ đăng ký/đăng nhập và đồng bộ tiến độ qua API người dùng; các route này không dùng token quản trị Lessons/Questions. Dữ liệu mẫu gồm đúng 3 bài và 9 câu từ `App.tsx` tại thời điểm tạo backend. Xem [hướng dẫn kết nối, cache và đồng bộ](./docs/api-integration.md).
 
 ## 3. Danh sách API
 
@@ -49,6 +49,8 @@ App Expo đã gọi API đọc bài học và câu hỏi qua `src/api.ts`. Nội
 | Questions | DELETE | `/api/questions/{questionId}` | 204, không có body |
 
 `GET /api/questions?lessonId=intro` lọc câu hỏi của bài `intro`. Các bài mẫu có ID `intro`, `projects`, `teamwork`.
+
+Auth/Progress bổ sung `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/progress` và `PUT /api/progress`. Hai API Auth công khai; GET/PUT Progress yêu cầu Bearer token người dùng trả về từ đăng ký/đăng nhập. Token người dùng khác token quản trị; trong Swagger, Authorize bằng security scheme `user-token` để thử tiến độ. `DELETE /api/progress` cũng được bảo vệ bằng token người dùng và dùng để đặt lại tiến độ tài khoản.
 
 Mã lỗi được xử lý: **400** nếu body sai, thiếu trường, trường lạ, giá trị null hoặc màu sai định dạng; **404** nếu bài/câu không tồn tại; **409** nếu ID trùng, đổi ID hoặc xóa bài còn câu hỏi. ID câu hỏi là duy nhất trong toàn bộ nhóm Questions. Không dùng ID chứa dấu cách. PATCH chỉ gửi trường cần sửa; không được đổi ID.
 
@@ -97,7 +99,7 @@ Mã lỗi được xử lý: **400** nếu body sai, thiếu trường, trườn
 8. Xóa `demo-question` trước, rồi xóa `demo-lesson`. Cả hai trả 204, body trống là đúng. Nếu demo nhiều lần mà gặp 409 trùng ID, dùng ID mới hoặc xóa dữ liệu demo cũ.
 9. Thử GET với ID `missing` để minh họa 404; POST body `{}` để minh họa 400; xóa bài `intro` còn câu hỏi để minh họa 409.
 
-Sau khi deploy Guard: GET công khai; POST, PATCH và DELETE cần token quản trị. Trước khi thử thao tác ghi trong Swagger, bấm Authorize, dán token vào ô nhập mà không thêm chữ Bearer, rồi xác nhận. Thiếu hoặc sai token trả 401; server chưa cấu hình ADMIN_API_KEY trả 503. Khi đã Authorize đúng, POST body {} trả 400 do thiếu trường. Chỉ dùng dữ liệu thử nghiệm.
+Sau khi deploy Guard: GET nội dung công khai; POST, PATCH và DELETE Lessons/Questions cần token quản trị. Trước khi thử thao tác ghi nội dung trong Swagger, bấm Authorize, chọn security scheme `admin-token`, dán token vào ô nhập mà không thêm chữ Bearer, rồi xác nhận. Thiếu hoặc sai token trả 401; server chưa cấu hình ADMIN_API_KEY trả 503. Các API tiến độ dùng scheme `user-token`, không dùng ADMIN_API_KEY. Khi đã Authorize đúng, POST body {} trả 400 do thiếu trường. Chỉ dùng dữ liệu thử nghiệm.
 
 ## 5. Chạy lại backend trên máy
 
@@ -149,7 +151,7 @@ node test/public-smoke.cjs https://interview-english.onrender.com
 
 Chỉ chạy script public sau khi deploy Guard. Trước khi chạy, đặt biến môi trường ADMIN_API_KEY trong terminal bằng đúng token đã cấu hình trên Render. Script kiểm tra GET công khai, chặn POST thiếu/sai token và thử CRUD bằng token đúng trên các bản ghi thử riêng, sau đó dọn dữ liệu thử. Không ghi token thật vào script hoặc GitHub.
 
-Bản backend mới đọc/ghi PostgreSQL qua DATABASE_URL. Schema nằm trong backend/sql/001-create-tables.sql; scripts/migrate.cjs tạo bảng và scripts/seed.cjs nhập dữ liệu mẫu, bỏ qua ID đã tồn tại. Các chỉnh sửa trong file JSON cũ không tự được chuyển sang PostgreSQL. Không đưa connection string vào Git hoặc app Expo.
+Bản backend mới đọc/ghi PostgreSQL qua DATABASE_URL. Schema nằm trong `backend/sql/001-create-tables.sql` và `backend/sql/002-auth-progress.sql`; `scripts/migrate.cjs` áp dụng cả hai migration và `scripts/seed.cjs` nhập dữ liệu mẫu, bỏ qua ID đã tồn tại. Các chỉnh sửa trong file JSON cũ không tự được chuyển sang PostgreSQL. Không đưa connection string vào Git hoặc app Expo.
 
 Đã tách thư mục backend khỏi kiểm tra TypeScript của Expo trong `tsconfig.json` để các decorator NestJS không làm lỗi app. Backend có `package.json` và `package-lock.json` riêng; cài thư viện backend trong thư mục `backend`, không cài ở thư mục Expo.
 

@@ -47,11 +47,17 @@ async function createTestDatabase() {
       [schema],
     );
 
-    const sql = readFileSync(
-      resolve(__dirname, '../sql/001-create-tables.sql'),
-      'utf8',
-    );
-    await client.query(sql);
+    for (const migrationFile of [
+      '001-create-tables.sql',
+      '002-auth-progress.sql',
+      '003-question-guidance.sql',
+    ]) {
+      const sql = readFileSync(
+        resolve(__dirname, '../sql', migrationFile),
+        'utf8',
+      );
+      await client.query(sql);
+    }
 
     const seed = JSON.parse(
       readFileSync(resolve(__dirname, '../seed.json'), 'utf8'),

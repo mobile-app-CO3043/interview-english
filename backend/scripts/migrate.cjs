@@ -15,10 +15,11 @@ async function migrate() {
     throw new Error('MISSING_DATABASE_URL');
   }
 
-  const sql = readFileSync(
-    resolve(__dirname, '../sql/001-create-tables.sql'),
-    'utf8',
-  );
+  const migrations = [
+    '001-create-tables.sql',
+    '002-auth-progress.sql',
+    '003-question-guidance.sql',
+  ].map(file => readFileSync(resolve(__dirname, '../sql', file), 'utf8'));
 
   const client = new Client({
     connectionString,
@@ -29,12 +30,15 @@ async function migrate() {
 
   try {
     await client.connect();
-    await client.query(sql);
+    for (const migration of migrations) {
+      await client.query(migration);
+    }
 
     const result = await client.query(`
       SELECT
         (SELECT COUNT(*)::int FROM lessons) AS lessons,
-        (SELECT COUNT(*)::int FROM questions) AS questions
+        (SELECT COUNT(*)::int FROM questions) AS questions,
+        (SELECT COUNT(*)::int FROM users) AS users
     `);
 
     console.table(result.rows);

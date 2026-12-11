@@ -1,3 +1,5 @@
+import { PracticeGuidance } from './practiceGuidance';
+
 // Địa chỉ backend đang chạy trên Render.
 export const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://interview-english.onrender.com';
 
@@ -22,6 +24,7 @@ export type ApiQuestion = {
   meaning: string;
   answer: string;
   translation: string;
+  guidance?: PracticeGuidance | null;
 };
 
 // Hàm dùng chung để gửi yêu cầu đọc dữ liệu.

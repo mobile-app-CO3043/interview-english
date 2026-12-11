@@ -24,6 +24,7 @@ Các tài liệu và liên kết chính của dự án được tập trung tạ
 - Đọc câu hỏi, cụm từ và câu trả lời bằng giọng tổng hợp tiếng Anh (`expo-speech`), không phải bản thu của giáo viên.
 - Dừng âm thanh khi rời câu hoặc chuyển app ra nền. Từ chối quyền micro vẫn có thể xem/nghe mẫu và tự học.
 - Lưu tiến độ trên điện thoại bằng AsyncStorage.
+- Có thể học thử không cần tài khoản; đăng ký/đăng nhập để đồng bộ tiến độ giữa thiết bị.
 - App lấy bài học và câu hỏi từ backend NestJS trên Render, ghép câu hỏi theo `lessonId`.
 - Tải API thành công thì lưu nội dung vào AsyncStorage. Khi API lỗi, dùng bản lưu hợp lệ; nếu chưa có bản lưu thì dùng nội dung có sẵn trong code.
 
@@ -64,6 +65,12 @@ Lưu ý:
 - Nếu đã từ chối quyền micro và không được hỏi lại, mở Cài đặt điện thoại để cấp quyền cho ứng dụng/Expo Go. Trên web cần HTTPS hoặc localhost để truy cập micro.
 - Không phát mẫu trong lúc ghi âm, tránh bản thu chứa giọng mẫu. Các nút bị khóa ngắn khi đang xử lý âm thanh để tránh bấm trùng.
 
+### Tài khoản và đồng bộ tiến độ
+
+Trang chủ có **Đăng nhập / đăng ký**. Người học có thể chọn **Tiếp tục không cần tài khoản**; tiến độ vẫn lưu trên thiết bị như trước. Khi đăng nhập hoặc mở app với phiên còn hiệu lực, app gửi tiến độ cục bộ lên API rồi tải tiến độ mới nhất về. Các kết quả mới cũng được đồng bộ; đặt lại tiến độ khi đã đăng nhập sẽ xóa tiến độ trên tài khoản.
+
+Backend dùng `scrypt` để băm mật khẩu, token phiên ngẫu nhiên có thời hạn 30 ngày và chỉ lưu hash token ở database. Cần chạy `node scripts/migrate.cjs` để tạo các bảng mới; API tiến độ chỉ truy cập được bằng Bearer token người dùng, độc lập với token quản trị Lessons/Questions. Chi tiết endpoint ở [hướng dẫn tích hợp API](docs/api-integration.md#tài-khoản-và-đồng-bộ-tiến-độ).
+
 ## Kiểm thử
 
 Mã nguồn chính: `App.tsx` quản lý bài học/tiến độ; `src/PracticeScreen.tsx` hiển thị màn luyện nói; `src/usePracticeAudio.ts` xử lý quyền micro, ghi/phát âm và dọn tài nguyên. Các trường hợp kiểm thử ở `src/__tests__/PracticeAudio.test.tsx`.
@@ -89,5 +96,5 @@ Lưu ý trước khi phát hành: npm còn báo các cảnh báo bảo mật ở
 ## Ngoài phạm vi MVP
 
 - Nhận diện giọng nói thành chữ và AI đánh giá phát âm/nội dung: để giai đoạn sau, khi nhóm có thời gian và kỹ năng kiểm chứng.
-- Chat bot phỏng vấn, đăng nhập/đồng bộ, lịch sử bản thu lâu dài.
+- Chat bot phỏng vấn, lịch sử bản thu lâu dài.
 - Các role khác như Data Analyst Intern hoặc Business Analyst Intern.
