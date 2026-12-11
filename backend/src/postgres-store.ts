@@ -10,6 +10,7 @@ import {
   CreateLessonDto,
   UpdateLessonDto,
   LessonResponse,
+  PracticeGuidanceDto,
   QuestionResponse,
 } from './dto';
 
@@ -22,8 +23,16 @@ const LESSON_COLUMNS = `
 
 const QUESTION_COLUMNS = `
   id, lesson_id AS "lessonId", question, vietnamese,
-  phrase, meaning, answer, translation
+  phrase, meaning, answer, translation, guidance
 `;
+
+function serializeGuidance(guidance?: PracticeGuidanceDto | null): string | null {
+  if (!guidance) return null;
+  return JSON.stringify({
+    steps: guidance.steps,
+    checks: guidance.checks ?? [],
+  });
+}
 
 @Injectable()
 export class PostgresStore {
@@ -166,9 +175,9 @@ export class PostgresStore {
       await this.database.pool.query(
         `INSERT INTO questions
           (id, lesson_id, question, vietnamese, phrase,
-           meaning, answer, translation, sort_order)
+           meaning, answer, translation, guidance, sort_order)
          VALUES (
-            $1, $2::varchar(80), $3, $4, $5, $6, $7, $8,
+            $1, $2::varchar(80), $3, $4, $5, $6, $7, $8, $9::jsonb,
            (SELECT COALESCE(MAX(sort_order), -1) + 1
              FROM questions WHERE lesson_id = $2::varchar(80))
          )`,
@@ -181,6 +190,7 @@ export class PostgresStore {
           input.meaning,
           input.answer,
           input.translation,
+          serializeGuidance(input.guidance),
         ],
       );
     } catch (error) {
@@ -221,7 +231,8 @@ export class PostgresStore {
            phrase = COALESCE($5, phrase),
            meaning = COALESCE($6, meaning),
            answer = COALESCE($7, answer),
-           translation = COALESCE($8, translation)
+           translation = COALESCE($8, translation),
+           guidance = COALESCE($9::jsonb, guidance)
          WHERE id = $1
          RETURNING id`,
         [
@@ -233,6 +244,7 @@ export class PostgresStore {
           input.meaning,
           input.answer,
           input.translation,
+          input.guidance === undefined ? null : serializeGuidance(input.guidance),
         ],
       );
 

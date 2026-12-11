@@ -68,7 +68,40 @@ const GUIDANCE: Record<string, PracticeGuidance> = {
   },
 };
 
-export function getPracticeGuidance(question: string): PracticeGuidance {
+export function isPracticeGuidance(value: unknown): value is PracticeGuidance {
+  if (typeof value !== 'object' || value === null) return false;
+  const record = value as Record<string, unknown>;
+  if (!Array.isArray(record.steps) || record.steps.length === 0) return false;
+
+  const validSteps = record.steps.every((step) => {
+    if (typeof step !== 'object' || step === null) return false;
+    const s = step as Record<string, unknown>;
+    return (
+      typeof s.title === 'string' && s.title.trim().length > 0 &&
+      typeof s.starter === 'string' && s.starter.trim().length > 0
+    );
+  });
+  if (!validSteps) return false;
+
+  if (record.checks !== undefined) {
+    if (!Array.isArray(record.checks)) return false;
+    if (!record.checks.every((check) => typeof check === 'string')) return false;
+  }
+
+  return true;
+}
+
+export function getPracticeGuidance(
+  question: string,
+  customGuidance?: PracticeGuidance | null,
+): PracticeGuidance {
+  if (isPracticeGuidance(customGuidance)) {
+    return {
+      steps: customGuidance.steps,
+      checks: customGuidance.checks ?? [],
+    };
+  }
+
   return GUIDANCE[question.trim()] ?? {
     steps: [
       { title: 'Trả lời trực tiếp ý chính của câu hỏi', starter: 'In my experience, …' },

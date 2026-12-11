@@ -1,5 +1,48 @@
-import { ApiProperty, PartialType } from '@nestjs/swagger';
-import { IsNotEmpty, IsString, Matches, MaxLength } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  ValidateNested,
+} from 'class-validator';
+
+export class GuidanceStepDto {
+  @ApiProperty({ example: 'Trả lời trực tiếp lý do' })
+  @IsString() @IsNotEmpty() @Matches(/\S/) @MaxLength(300)
+  title!: string;
+
+  @ApiProperty({ example: 'I want to learn English because …' })
+  @IsString() @IsNotEmpty() @Matches(/\S/) @MaxLength(500)
+  starter!: string;
+}
+
+export class PracticeGuidanceDto {
+  @ApiProperty({ type: [GuidanceStepDto] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(6)
+  @ValidateNested({ each: true })
+  @Type(() => GuidanceStepDto)
+  steps!: GuidanceStepDto[];
+
+  @ApiPropertyOptional({
+    type: [String],
+    example: ['Tôi nêu lý do rõ ràng.', 'Tôi có ví dụ thực tế.'],
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @Matches(/\S/, { each: true })
+  @MaxLength(300, { each: true })
+  checks?: string[];
+}
 
 export class CreateLessonDto {
   @ApiProperty({ example: 'demo-lesson', description: 'ID duy nhất, chữ thường, số và dấu gạch ngang.' })
@@ -61,6 +104,15 @@ export class CreateQuestionDto {
   @ApiProperty({ example: 'Tôi muốn học tiếng Anh để giao tiếp với nhóm và chuẩn bị phỏng vấn.' })
   @IsString() @IsNotEmpty() @Matches(/\S/) @MaxLength(5000)
   translation!: string;
+
+  @ApiPropertyOptional({
+    type: PracticeGuidanceDto,
+    description: 'Khung hướng dẫn trả lời theo từng bước (tùy chọn).',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => PracticeGuidanceDto)
+  guidance?: PracticeGuidanceDto;
 }
 
 export class UpdateQuestionDto extends PartialType(CreateQuestionDto, { skipNullProperties: false }) {}

@@ -50,6 +50,7 @@ async function createTestDatabase() {
     for (const migrationFile of [
       '001-create-tables.sql',
       '002-auth-progress.sql',
+      '003-question-guidance.sql',
     ]) {
       const sql = readFileSync(
         resolve(__dirname, '../sql', migrationFile),

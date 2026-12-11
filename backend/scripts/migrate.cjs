@@ -18,6 +18,7 @@ async function migrate() {
   const migrations = [
     '001-create-tables.sql',
     '002-auth-progress.sql',
+    '003-question-guidance.sql',
   ].map(file => readFileSync(resolve(__dirname, '../sql', file), 'utf8'));
 
   const client = new Client({

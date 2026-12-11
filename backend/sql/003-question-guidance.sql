@@ -1,0 +1,6 @@
+BEGIN;
+
+ALTER TABLE questions
+  ADD COLUMN IF NOT EXISTS guidance JSONB;
+
+COMMIT;
