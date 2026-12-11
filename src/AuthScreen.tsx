@@ -25,12 +25,21 @@ export default function AuthScreen({ onAuthenticated, onContinueAsGuest }: Props
 
   async function submit() {
     if (submitting) return;
+    const normalizedEmail = email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setError('Vui lòng nhập địa chỉ email hợp lệ.');
+      return;
+    }
+    if (password.length < 8) {
+      setError('Mật khẩu cần ít nhất 8 ký tự.');
+      return;
+    }
     setSubmitting(true);
     setError('');
     try {
       const session = await (mode === 'login'
-        ? login(email.trim(), password)
-        : register(email.trim(), password));
+        ? login(normalizedEmail, password)
+        : register(normalizedEmail, password));
       await onAuthenticated(session);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Không thể đăng nhập.');

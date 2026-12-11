@@ -13,6 +13,17 @@ export type ProgressTimestamps = Record<string, string>;
 
 export const AUTH_SESSION_KEY = '@interview-english/auth/v1';
 
+export class AuthHttpError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+    this.name = 'AuthHttpError';
+  }
+}
+
+export function isUnauthorizedError(error: unknown): boolean {
+  return error instanceof AuthHttpError && error.status === 401;
+}
+
 type ProgressRecord = {
   lessonId: string;
   promptId: string;
@@ -83,14 +94,15 @@ async function requestJson<T>(
   } finally {
     clearTimeout(timeout);
   }
-  const payload: unknown = await response.json();
+  const payload: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
     const message = typeof payload === 'object' && payload !== null &&
       'message' in payload
       ? (payload as { message?: unknown }).message
       : undefined;
-    throw new Error(
+    throw new AuthHttpError(
+      response.status,
       Array.isArray(message)
         ? message.join(' ')
         : typeof message === 'string'

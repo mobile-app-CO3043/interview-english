@@ -19,6 +19,7 @@ import {
   AuthSession,
   clearRemoteProgress,
   clearAuthSession,
+  isUnauthorizedError,
   ProgressTimestamps,
   readAuthSession,
   saveAuthSession,
@@ -52,6 +53,17 @@ type Lesson = {
 };
 const KEY = '@interview-english/software-intern/v1';
 const PROGRESS_TIMESTAMPS_KEY = `${KEY}/timestamps`;
+
+async function clearExpiredSession(
+  onCleared: () => void,
+  message: string,
+  canUpdateUi = true,
+) {
+  await clearAuthSession().catch(() => {});
+  if (!canUpdateUi) return;
+  onCleared();
+  Alert.alert('Phiên đăng nhập đã hết hạn', message);
+}
 
 // Kiểm tra các trường bắt buộc có phải chuỗi hay không.
   function hasStringFields(
@@ -248,6 +260,15 @@ function AppContent() {
   const [savedResult, setSavedResult] = useState<{ question: string; status: Status } | null>(null);
 
   useEffect(() => {
+    if (!showAuthScreen) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setShowAuthScreen(false);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [showAuthScreen]);
+
+  useEffect(() => {
     if ((!showProgress && !savedResult) || lessonId !== null) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       setSavedResult(null);
@@ -326,8 +347,14 @@ function AppContent() {
           setProgress(synced.progress);
           setProgressTimestamps(synced.timestamps);
         }
-      } catch {
-        if (active) {
+      } catch (error) {
+        if (isUnauthorizedError(error)) {
+          await clearExpiredSession(
+            () => setAuthSession(null),
+            'Tiến độ trên thiết bị vẫn được giữ lại. Hãy đăng nhập lại để đồng bộ.',
+            active,
+          );
+        } else if (active) {
           Alert.alert(
             'Chưa đồng bộ được tiến độ',
             'Tiến độ trên thiết bị vẫn được giữ lại. Hãy kiểm tra kết nối và thử đăng nhập lại.',
@@ -487,11 +514,21 @@ function AppContent() {
   };
 
   const logout = async () => {
+    if (saving.current) return;
+    saving.current = true;
     try {
-      await clearAuthSession();
+      await Promise.all([
+        clearAuthSession(),
+        AsyncStorage.setItem(KEY, JSON.stringify({})),
+        AsyncStorage.setItem(PROGRESS_TIMESTAMPS_KEY, JSON.stringify({})),
+      ]);
       setAuthSession(null);
+      setProgress({});
+      setProgressTimestamps({});
     } catch {
       Alert.alert('Không thể đăng xuất', 'Bạn hãy thử lại.');
+    } finally {
+      saving.current = false;
     }
   };
 
@@ -522,11 +559,18 @@ function AppContent() {
       if (authSession) {
         try {
           await persistSyncedProgress(authSession, nextProgress, nextTimestamps);
-        } catch {
-          Alert.alert(
-            'Tiến độ đã lưu trên thiết bị',
-            'Chưa đồng bộ được với máy chủ. Ứng dụng sẽ thử lại ở lần đăng nhập tiếp theo.',
-          );
+        } catch (error) {
+          if (isUnauthorizedError(error)) {
+            await clearExpiredSession(
+              () => setAuthSession(null),
+              'Tiến độ đã lưu trên thiết bị. Hãy đăng nhập lại để đồng bộ.',
+            );
+          } else {
+            Alert.alert(
+              'Tiến độ đã lưu trên thiết bị',
+              'Chưa đồng bộ được với máy chủ. Ứng dụng sẽ thử lại ở lần đăng nhập tiếp theo.',
+            );
+          }
         }
       }
 
@@ -569,8 +613,15 @@ function AppContent() {
             ]);
             setProgress({});
             setProgressTimestamps({});
-          })().catch(() => {
-            Alert.alert('Không thể đặt lại tiến độ', 'Bạn hãy thử lại.');
+          })().catch(async (error) => {
+            if (isUnauthorizedError(error)) {
+              await clearExpiredSession(
+                () => setAuthSession(null),
+                'Hãy đăng nhập lại để đặt lại tiến độ trên tài khoản.',
+              );
+            } else {
+              Alert.alert('Không thể đặt lại tiến độ', 'Bạn hãy thử lại.');
+            }
           }).finally(() => {
             saving.current = false;
           });
