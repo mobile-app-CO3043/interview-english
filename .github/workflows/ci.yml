@@ -62,8 +62,12 @@ jobs:
         run: node --test test/assessment.test.cjs
 
       - name: Run PostgreSQL integration tests (when DATABASE_URL secret is set)
-        if: ${{ secrets.DATABASE_URL != '' }}
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
-        run: node --test test/api.test.cjs test/auth-progress.test.cjs
+        run: |
+          if [ -n "$DATABASE_URL" ]; then
+            node --test test/api.test.cjs test/auth-progress.test.cjs
+          else
+            echo "Skipping PostgreSQL integration tests (DATABASE_URL secret not configured)."
+          fi
