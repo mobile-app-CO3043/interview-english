@@ -199,12 +199,17 @@ export default function PracticeScreen({ title, number, color, index, total, pro
             onPress={() => { void audio.replay(); }} />
           <Action label="Xóa bản thu" disabled={blocked} onPress={() => { setShowTools(false); setGrade(null); setGradeError(''); void audio.removeRecording(); }} />
         </View>}
+        {!!audio.error && (
+          <Text style={s.error} accessibilityRole="alert">
+            {audio.error}
+          </Text>
+        )}
         {audio.busy && <Text style={s.notice} accessibilityLiveRegion="polite">Đang xử lý âm thanh…</Text>}
 
         </View>}
 
-        {/* Hiện lỗi âm thanh ở cả phần luyện nói và xem mẫu. */}
-        {!!audio.error && (
+        {/* Hiện lỗi âm thanh khi đang mở phần xem gợi ý/câu mẫu. */}
+        {showAnswer && !!audio.error && (
           <Text style={s.error} accessibilityRole="alert">
             {audio.error}
           </Text>

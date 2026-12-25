@@ -1,6 +1,6 @@
 /// <reference types="jest" />
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react-native';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import * as Speech from 'expo-speech';
 import { AudioModule, setAudioModeAsync } from 'expo-audio';
 import { assessRecording } from '../assessRecording';
@@ -27,8 +27,11 @@ let mockRecorderEvent: (status: { hasError: boolean; isFinished: boolean }) => v
 const mockDelete = jest.fn();
 
 jest.mock('expo-audio', () => ({
-  AudioModule: { requestRecordingPermissionsAsync: jest.fn() },
-  RecordingPresets: { HIGH_QUALITY: {} },
+  AudioModule: {
+    getRecordingPermissionsAsync: jest.fn(),
+    requestRecordingPermissionsAsync: jest.fn(),
+  },
+  RecordingPresets: { HIGH_QUALITY: { extension: '.m4a', android: {}, ios: {}, web: {} } },
   setAudioModeAsync: jest.fn(),
   useAudioPlayer: () => mockPlayer,
   useAudioPlayerStatus: () => mockPlayerStatus,
@@ -54,6 +57,7 @@ beforeEach(() => {
   mockPlayer.seekTo.mockResolvedValue(undefined);
   mockRecorder.prepareToRecordAsync.mockImplementation(async () => { mockRecorder.uri = 'file:///cache/answer.m4a'; });
   mockRecorder.stop.mockResolvedValue(undefined);
+  jest.mocked(AudioModule.getRecordingPermissionsAsync).mockResolvedValue({ granted: false, canAskAgain: true } as never);
   jest.mocked(AudioModule.requestRecordingPermissionsAsync).mockResolvedValue({ granted: true, canAskAgain: true } as never);
   jest.mocked(setAudioModeAsync).mockResolvedValue(undefined);
   jest.mocked(Speech.stop).mockResolvedValue(undefined);
@@ -146,7 +150,7 @@ test('backgrounding stops recording and keeps the answer available to replay', a
   expect(result.current.recordingUri).not.toBeNull();
 });
 
-test('does not start recording if backgrounded during the permission request', async () => {
+test('continues starting recording when permission dialog pauses AppState', async () => {
   let grant!: (permission: never) => void;
   jest.mocked(AudioModule.requestRecordingPermissionsAsync).mockImplementationOnce(() => new Promise(resolve => { grant = resolve; }));
   const { result } = await renderHook(usePracticeAudio);
@@ -155,8 +159,59 @@ test('does not start recording if backgrounded during the permission request', a
     onAppState('background');
     grant({ granted: true, canAskAgain: true } as never);
   });
-  expect(mockRecorder.record).not.toHaveBeenCalled();
+  expect(mockRecorder.record).toHaveBeenCalledTimes(1);
+  expect(result.current.isRecording).toBe(true);
   expect(result.current.busy).toBe(false);
+});
+
+test('does not start recording if backgrounded while preparing the recorder', async () => {
+  let finishPrepare!: () => void;
+  mockRecorder.prepareToRecordAsync.mockImplementationOnce(() => new Promise(resolve => {
+    finishPrepare = () => {
+      mockRecorder.uri = 'file:///cache/answer.m4a';
+      resolve(undefined);
+    };
+  }));
+  const { result } = await renderHook(usePracticeAudio);
+  await act(async () => { void result.current.startRecording(); });
+  await act(async () => {
+    onAppState('background');
+    finishPrepare();
+  });
+  expect(mockRecorder.record).not.toHaveBeenCalled();
+  expect(mockRecorder.stop).toHaveBeenCalledTimes(1);
+  expect(result.current.busy).toBe(false);
+});
+
+test('skips permission prompt when microphone permission is already granted', async () => {
+  jest.mocked(AudioModule.getRecordingPermissionsAsync).mockResolvedValueOnce({ granted: true, canAskAgain: true } as never);
+  const { result } = await renderHook(usePracticeAudio);
+  await act(() => result.current.startRecording());
+  expect(AudioModule.requestRecordingPermissionsAsync).not.toHaveBeenCalled();
+  expect(result.current.isRecording).toBe(true);
+});
+
+test('falls back to alternate Android recording options when primary preset fails', async () => {
+  const originalOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
+  try {
+    mockRecorder.prepareToRecordAsync.mockRejectedValueOnce(new Error('Stereo unsupported'));
+    const { result } = await renderHook(usePracticeAudio);
+    await act(() => result.current.startRecording());
+    expect(mockRecorder.prepareToRecordAsync).toHaveBeenCalledTimes(2);
+    expect(mockRecorder.prepareToRecordAsync).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ numberOfChannels: 1, sampleRate: 44100 }),
+    );
+    expect(mockRecorder.prepareToRecordAsync).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ numberOfChannels: 1, sampleRate: 16000 }),
+    );
+    expect(result.current.isRecording).toBe(true);
+    expect(result.current.error).toBe('');
+  } finally {
+    Object.defineProperty(Platform, 'OS', { value: originalOS, configurable: true });
+  }
 });
 
 test('a recording interruption clears the recording indicator', async () => {
