@@ -7,6 +7,7 @@ MVP luyện tiếng Anh phỏng vấn cho sinh viên CNTT ứng tuyển **Softwa
 Các tài liệu và liên kết chính của dự án được tập trung tại đây để thuận tiện đánh giá:
 
 - [Assignment 1 Report](./docs/assignment1/assignment1-report.md)
+- [AI Usage Documentation](./AI_ASSISTANCE.md)
 - [Project Architecture](./docs/architecture.md)
 - [GitHub Organization](https://github.com/mobile-app-CO3043)
 - [GitHub Projects](https://github.com/orgs/mobile-app-CO3043/projects/1/views/2)
@@ -23,10 +24,12 @@ Các tài liệu và liên kết chính của dự án được tập trung tạ
 - Ghi âm bằng micro, dừng, nghe lại từ đầu, ghi lại hoặc xóa bản thu. Mỗi lượt tự dừng sau khoảng 60 giây.
 - Đọc câu hỏi, cụm từ và câu trả lời bằng giọng tổng hợp tiếng Anh (`expo-speech`), không phải bản thu của giáo viên.
 - Dừng âm thanh khi rời câu hoặc chuyển app ra nền. Từ chối quyền micro vẫn có thể xem/nghe mẫu và tự học.
-- Lưu tiến độ trên điện thoại bằng AsyncStorage.
-- Có thể học thử không cần tài khoản; đăng ký/đăng nhập để đồng bộ tiến độ giữa thiết bị.
-- App lấy bài học và câu hỏi từ backend NestJS trên Render, ghép câu hỏi theo `lessonId`.
-- Tải API thành công thì lưu nội dung vào AsyncStorage. Khi API lỗi, dùng bản lưu hợp lệ; nếu chưa có bản lưu thì dùng nội dung có sẵn trong code.
+- Chấm nội dung câu trả lời bằng Gemini qua `POST /api/assessments` (trả điểm `/10`, transcript, lý do và gợi ý cải thiện bằng tiếng Việt).
+- Lưu tiến độ trên điện thoại bằng `AsyncStorage` (offline-first).
+- Có thể học thử không cần tài khoản (Guest); đăng ký/đăng nhập để đồng bộ tiến độ hai chiều với PostgreSQL theo mốc `updatedAt`.
+- App lấy bài học, câu hỏi và khung hướng dẫn trả lời (`guidance`) từ backend NestJS trên Render, ghép câu hỏi theo `lessonId`.
+- Tải API thành công thì lưu nội dung vào `AsyncStorage`. Khi API lỗi, dùng bản lưu hợp lệ; nếu chưa có bản lưu thì dùng nội dung dự phòng trong code (`src/learningContent.ts`).
+- Giám sát crash, lỗi API/âm thanh, thời gian phản hồi và tương tác người dùng qua `@sentry/react-native` (`src/monitoring.ts`).
 
 ## Chạy app
 
@@ -71,9 +74,18 @@ Trang chủ có **Đăng nhập / đăng ký**. Người học có thể chọn 
 
 Backend dùng `scrypt` để băm mật khẩu, token phiên ngẫu nhiên có thời hạn 30 ngày và chỉ lưu hash token ở database. Cần chạy `node scripts/migrate.cjs` để tạo các bảng mới; API tiến độ chỉ truy cập được bằng Bearer token người dùng, độc lập với token quản trị Lessons/Questions. Chi tiết endpoint ở [hướng dẫn tích hợp API](docs/api-integration.md#tài-khoản-và-đồng-bộ-tiến-độ).
 
+## Build Android APK (EAS)
+
+Cấu hình nằm ở `app.json` (`android.package`: `com.mobileappco3043.interviewenglish`) và `eas.json` (profile `preview` xuất file `.apk` tương thích Android 13 / API 33).
+
+```powershell
+npx eas-cli env:create --name EXPO_PUBLIC_SENTRY_DSN --value "<SENTRY_DSN>" --environment preview --visibility plaintext
+npx eas-cli build -p android --profile preview
+```
+
 ## Kiểm thử
 
-Mã nguồn chính: `App.tsx` quản lý bài học/tiến độ; `src/PracticeScreen.tsx` hiển thị màn luyện nói; `src/usePracticeAudio.ts` xử lý quyền micro, ghi/phát âm và dọn tài nguyên. Các trường hợp kiểm thử ở `src/__tests__/PracticeAudio.test.tsx`.
+Mã nguồn chính: `App.tsx` điều phối state và đồng bộ; `src/HomeScreen.tsx`, `src/ProgressScreen.tsx`, `src/SavedResultScreen.tsx`, `src/AuthScreen.tsx`, `src/PracticeScreen.tsx` hiển thị các màn hình; `src/usePracticeAudio.ts` xử lý quyền micro, ghi/phát âm và dọn tài nguyên; `src/monitoring.ts` gửi telemetry tới Sentry. Kiểm thử tự động nằm ở `src/__tests__/` (`AuthSync.test.tsx`, `PracticeAudio.test.tsx`, `ProgressNavigation.test.tsx`) và `backend/test/`, được tự động chạy trên CI (`.github/workflows/ci.yml`).
 
 ```powershell
 npm run typecheck
@@ -93,8 +105,8 @@ Tài liệu: [Expo Audio](https://docs.expo.dev/versions/latest/sdk/audio/), [Ex
 
 Lưu ý trước khi phát hành: npm còn báo các cảnh báo bảo mật ở chuỗi phụ thuộc (bao gồm công cụ Expo/Jest). Cần rà soát bằng `npm audit` trước bản phát hành; không tự chạy `npm audit fix --force` vì có thể đổi phiên bản SDK không tương thích. `SafeAreaView` cũ cũng có cảnh báo deprecated; nên chuyển sang safe-area-context khi hoàn thiện giao diện.
 
-## Ngoài phạm vi MVP
+## Ngoài phạm vi hiện tại (Future Development)
 
-- Nhận diện giọng nói thành chữ và AI đánh giá phát âm/nội dung: để giai đoạn sau, khi nhóm có thời gian và kỹ năng kiểm chứng.
-- Chat bot phỏng vấn, lịch sử bản thu lâu dài.
-- Các role khác như Data Analyst Intern hoặc Business Analyst Intern.
+- Lưu lịch sử các lần chấm AI và file ghi âm lâu dài trên cloud theo từng tài khoản.
+- Cập nhật giao diện qua mạng không cần cài lại APK (EAS Update / OTA).
+- Chat bot luyện hội thoại phỏng vấn nhiều lượt và mở rộng sang các vị trí khác ngoài Software Intern (Data Analyst, BA Intern...).

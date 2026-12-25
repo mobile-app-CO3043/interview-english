@@ -4,6 +4,7 @@ import { ActivityIndicator, BackHandler, Platform, Pressable, ScrollView, StyleS
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { usePracticeAudio } from './usePracticeAudio';
 import { assessRecording, Grade } from './assessRecording';
+import { captureAppError, trackFeatureEvent } from './monitoring';
 import { getPracticeGuidance, PracticeGuidance } from './practiceGuidance';
 
 type Props = {
@@ -76,8 +77,17 @@ export default function PracticeScreen({ title, number, color, index, total, pro
     const timeout = setTimeout(() => controller.abort(), 90000);
     try {
       const result = await assessRecording(audio.recordingUri, prompt.question, controller.signal);
-      if (!controller.signal.aborted) setGrade(result);
+      if (!controller.signal.aborted) {
+        setGrade(result);
+        trackFeatureEvent('practice.grade_submitted', { status: 'success', score: result.score });
+      }
     } catch (error) {
+      if (controller.signal.aborted) {
+        trackFeatureEvent('practice.grade_submitted', { status: 'aborted' });
+      } else {
+        trackFeatureEvent('practice.grade_submitted', { status: 'error' });
+        captureAppError('assess_recording', error);
+      }
       setGradeError(controller.signal.aborted ? 'Đã dừng yêu cầu chấm điểm. Bạn có thể gửi lại.' :
         error instanceof Error ? error.message : 'Chưa kết nối được với máy chủ.');
     } finally {
@@ -176,7 +186,13 @@ export default function PracticeScreen({ title, number, color, index, total, pro
           disabled={audio.busy || isSaving || grading}
           primary={!audio.recordingUri || audio.isRecording}
           color={audio.isRecording ? '#DC2626' : color}
-          onPress={() => { setShowTools(false); setGrade(null); setGradeError(''); void (audio.isRecording ? audio.stopRecording() : audio.startRecording()); }} />
+          onPress={() => {
+            setShowTools(false);
+            setGrade(null);
+            setGradeError('');
+            trackFeatureEvent(audio.isRecording ? 'practice.recording_stopped' : 'practice.recording_started');
+            void (audio.isRecording ? audio.stopRecording() : audio.startRecording());
+          }} />
         {!!audio.recordingUri && !audio.isRecording && <Action label={showTools ? 'Ẩn tùy chọn bản thu' : 'Tùy chọn bản thu'} disabled={blocked} onPress={() => setShowTools(!showTools)} />}
         {!!audio.recordingUri && showTools && <View style={s.row}>
           <Action label={audio.playing ? '■ Dừng nghe' : '▶ Nghe lại bản thu'} disabled={blocked || !audio.playbackReady}
@@ -196,7 +212,10 @@ export default function PracticeScreen({ title, number, color, index, total, pro
 
         {/* Nút phụ mở câu trả lời mẫu. */}
       {!showAnswer ? (!audio.isRecording && (!audio.recordingUri || showTools) && <Action label="Xem câu trả lời mẫu" disabled={blocked}
-        onPress={() => setShowAnswer(true)} />) : <View>
+        onPress={() => {
+          trackFeatureEvent('practice.sample_viewed');
+          setShowAnswer(true);
+        }} />) : <View>
         <View style={s.card}>
           <Text style={s.cardTitle}>Khung trả lời của bạn</Text>
           <Text style={s.translation}>Dùng các bước này để sắp xếp ý, thay dấu … bằng trải nghiệm thật. Không cần học thuộc mẫu.</Text>

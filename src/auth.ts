@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_URL } from './api';
+import { trackApiPerformance } from './monitoring';
 
 export type AuthSession = {
   token: string;
@@ -74,6 +75,7 @@ async function requestJson<T>(
 ): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 90_000);
+  const startedAt = Date.now();
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}`, {
@@ -86,10 +88,13 @@ async function requestJson<T>(
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: controller.signal,
     });
+    trackApiPerformance(path, Date.now() - startedAt, response.ok, response.status);
   } catch (error) {
     if (controller.signal.aborted) {
+      trackApiPerformance(path, Date.now() - startedAt, false, 408);
       throw new Error('Máy chủ phản hồi quá lâu. Bạn hãy thử lại.');
     }
+    trackApiPerformance(path, Date.now() - startedAt, false);
     throw error;
   } finally {
     clearTimeout(timeout);

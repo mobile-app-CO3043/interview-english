@@ -11,6 +11,7 @@ import { File } from 'expo-file-system';
 import * as Speech from 'expo-speech';
 import { useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
+import { captureAppError, trackFeatureEvent } from './monitoring';
 
 const playbackMode = {
   allowsRecording: false,
@@ -59,7 +60,8 @@ export function usePracticeAudio() {
     if (pending.current || !alive.current) return Promise.resolve();
     setBusy(true);
     setError('');
-    const operation = Promise.resolve().then(task).catch(() => {
+    const operation = Promise.resolve().then(task).catch((cause) => {
+      captureAppError('audio_operation', cause);
       if (alive.current) setError('Không thể xử lý âm thanh. Hãy thử lại; bạn vẫn có thể tự nói và xem gợi ý.');
     }).finally(() => {
       pending.current = null;
@@ -111,6 +113,9 @@ export function usePracticeAudio() {
       const permission = await AudioModule.requestRecordingPermissionsAsync();
       if (cancelled()) return;
       if (!permission.granted) {
+        trackFeatureEvent('practice.mic_permission_denied', {
+          canAskAgain: permission.canAskAgain,
+        });
         setError(permission.canAskAgain
           ? 'Chưa có quyền micro. Bạn có thể thử cấp quyền lại hoặc tự nói mà không ghi âm.'
           : 'Quyền micro đang bị tắt. Hãy mở Cài đặt của điện thoại và cấp quyền micro cho ứng dụng (hoặc Expo Go).');
@@ -211,6 +216,7 @@ export function usePracticeAudio() {
     recording.current = false;
     setIsRecording(false);
     if (failed) {
+      trackFeatureEvent('practice.recording_interrupted', { reason: 'recorder_error' });
       setError('Ghi âm bị gián đoạn. Hãy thử ghi lại trong nơi yên tĩnh.');
     } else if (recorder.uri) {
       temporaryFiles.current.add(recorder.uri);

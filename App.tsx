@@ -29,6 +29,15 @@ import {
   QuestionEntry,
   Status,
 } from './src/learningContent';
+import {
+  captureAppError,
+  initMonitoring,
+  setMonitoringUser,
+  trackFeatureEvent,
+  wrapRoot,
+} from './src/monitoring';
+
+initMonitoring();
 
 const KEY = '@interview-english/software-intern/v1';
 const PROGRESS_TIMESTAMPS_KEY = `${KEY}/timestamps`;
@@ -46,13 +55,15 @@ async function clearExpiredSession(
   Alert.alert('Phiên đăng nhập đã hết hạn', message);
 }
 
-export default function App() {
+function App() {
   return (
     <SafeAreaProvider>
       <AppContent />
     </SafeAreaProvider>
   );
 }
+
+export default wrapRoot(App);
 
 function AppContent() {
   const [progress, setProgress] = useState<Progress>({});
@@ -133,7 +144,8 @@ function AppContent() {
           setProgressTimestamps(savedTimestamps);
         }
         return { progress: savedProgress, timestamps: savedTimestamps };
-      } catch {
+      } catch (error) {
+        captureAppError('load_local_progress', error);
         if (active) Alert.alert('Không thể tải tiến độ');
         return { progress: {}, timestamps: {} };
       }
@@ -142,7 +154,11 @@ function AppContent() {
     const authTask = progressTask.then(async (local) => {
       try {
         const session = await readAuthSession();
-        if (!session || !active) return;
+        if (!session || !active) {
+          setMonitoringUser(null);
+          return;
+        }
+        setMonitoringUser(session.user.id);
         if (active) setAuthSession(session);
 
         const synced = await syncProgress(session, local.progress, local.timestamps);
@@ -156,12 +172,15 @@ function AppContent() {
         }
       } catch (error) {
         if (isUnauthorizedError(error)) {
+          setMonitoringUser(null);
+          trackFeatureEvent('auth.session_expired');
           await clearExpiredSession(
             () => setAuthSession(null),
             'Tiến độ trên thiết bị vẫn được giữ lại. Hãy đăng nhập lại để đồng bộ.',
             active,
           );
         } else if (active) {
+          captureAppError('startup_progress_sync', error);
           Alert.alert(
             'Chưa đồng bộ được tiến độ',
             'Tiến độ trên thiết bị vẫn được giữ lại. Hãy kiểm tra kết nối và thử đăng nhập lại.',
@@ -257,18 +276,24 @@ function AppContent() {
   const recommended = nextUnseen ?? nextReview;
 
   const openQuestion = (entry: QuestionEntry) => {
+    trackFeatureEvent('question.opened', {
+      lessonId: entry.lesson.id,
+      promptId: entry.question.id,
+    });
     setSavedResult(null);
     setLessonId(entry.lesson.id);
     setIndex(entry.index);
   };
 
   const openProgress = (filter: ProgressFilter) => {
+    trackFeatureEvent('progress.viewed', { filter });
     setSavedResult(null);
     setProgressFilter(filter);
     setShowProgress(true);
   };
 
   const openLesson = (item: Lesson) => {
+    trackFeatureEvent('lesson.opened', { lessonId: item.id });
     setSavedResult(null);
     setLessonId(item.id);
     const next = item.prompts.findIndex(
@@ -300,10 +325,13 @@ function AppContent() {
   const finishAuthentication = async (session: AuthSession) => {
     await saveAuthSession(session);
     setAuthSession(session);
+    setMonitoringUser(session.user.id);
+    trackFeatureEvent('auth.authenticated');
     setShowAuthScreen(false);
     try {
       await persistSyncedProgress(session, progress, progressTimestamps);
-    } catch {
+    } catch (error) {
+      captureAppError('post_login_sync', error);
       Alert.alert(
         'Đăng nhập thành công, chưa đồng bộ được tiến độ',
         'Tiến độ trên thiết bị vẫn được giữ lại. Hãy thử lại khi có kết nối.',
@@ -321,9 +349,12 @@ function AppContent() {
         AsyncStorage.setItem(PROGRESS_TIMESTAMPS_KEY, JSON.stringify({})),
       ]);
       setAuthSession(null);
+      setMonitoringUser(null);
+      trackFeatureEvent('auth.logout');
       setProgress({});
       setProgressTimestamps({});
-    } catch {
+    } catch (error) {
+      captureAppError('logout', error);
       Alert.alert('Không thể đăng xuất', 'Bạn hãy thử lại.');
     } finally {
       saving.current = false;
@@ -355,19 +386,34 @@ function AppContent() {
       if (authSession) {
         try {
           await persistSyncedProgress(authSession, nextProgress, nextTimestamps);
+          trackFeatureEvent('practice.progress_saved', {
+            status,
+            synced: true,
+          });
         } catch (error) {
+          trackFeatureEvent('practice.progress_saved', {
+            status,
+            synced: false,
+          });
           if (isUnauthorizedError(error)) {
+            setMonitoringUser(null);
             await clearExpiredSession(
               () => setAuthSession(null),
               'Tiến độ đã lưu trên thiết bị. Hãy đăng nhập lại để đồng bộ.',
             );
           } else {
+            captureAppError('save_progress_sync', error);
             Alert.alert(
               'Tiến độ đã lưu trên thiết bị',
               'Chưa đồng bộ được với máy chủ. Ứng dụng sẽ thử lại ở lần đăng nhập tiếp theo.',
             );
           }
         }
+      } else {
+        trackFeatureEvent('practice.progress_saved', {
+          status,
+          synced: false,
+        });
       }
 
       // Khi ôn từ danh sách, quay lại đúng bộ lọc thay vì mở câu kế tiếp của bài.
@@ -378,7 +424,8 @@ function AppContent() {
 
       setSavedResult({ question: prompt.question, status });
       setLessonId(null);
-    } catch {
+    } catch (error) {
+      captureAppError('save_local_progress', error);
       Alert.alert(
         'Chưa lưu được tiến độ',
         'Bạn vẫn ở câu hiện tại. Hãy bấm xác nhận để thử lại.',
@@ -401,7 +448,10 @@ function AppContent() {
     return (
       <AuthScreen
         onAuthenticated={finishAuthentication}
-        onContinueAsGuest={() => setShowAuthScreen(false)}
+        onContinueAsGuest={() => {
+          trackFeatureEvent('auth.guest_selected');
+          setShowAuthScreen(false);
+        }}
       />
     );
   }

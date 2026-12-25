@@ -1,4 +1,5 @@
 import { PracticeGuidance } from './practiceGuidance';
+import { trackApiPerformance } from './monitoring';
 
 // Địa chỉ backend đang chạy trên Render.
 export const API_URL = process.env.EXPO_PUBLIC_API_URL || 'https://interview-english.onrender.com';
@@ -33,6 +34,7 @@ async function getJson<T>(path: string): Promise<T> {
 
   // Cho phép chờ tối đa 90 giây khi Render đang khởi động.
   const timeout = setTimeout(() => controller.abort(), 90_000);
+  const startedAt = Date.now();
 
   try {
     const response = await fetch(`${API_URL}${path}`, {
@@ -41,6 +43,7 @@ async function getJson<T>(path: string): Promise<T> {
       },
       signal: controller.signal,
     });
+    trackApiPerformance(path, Date.now() - startedAt, response.ok, response.status);
 
     if (!response.ok) {
       throw new Error(`Không tải được dữ liệu. Mã HTTP: ${response.status}`);
@@ -49,6 +52,7 @@ async function getJson<T>(path: string): Promise<T> {
     return (await response.json()) as T;
   } catch (error) {
     if (controller.signal.aborted) {
+      trackApiPerformance(path, Date.now() - startedAt, false, 408);
       throw new Error('Server phản hồi quá lâu. Bạn hãy thử lại.');
     }
 
